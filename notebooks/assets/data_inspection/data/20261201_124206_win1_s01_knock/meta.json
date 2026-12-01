@@ -1,0 +1,38 @@
+{
+  "recording_id": "20261201_124206_win1_s01_knock",
+  "created_at_utc": "2026-12-01T11:42:06.128095+00:00",
+  "created_at_local": "2026-12-01T12:42:06",
+  "window_id": "win1",
+  "session_id": "s01",
+  "description": "knock",
+  "port": "/dev/cu.usbmodem11101",
+  "board": {
+    "protocol_version": 1,
+    "board_rev": 1,
+    "audio_sample_rate_hz": 16000,
+    "imu_accel_rate_hz": 119.0,
+    "imu_gyro_rate_hz": 119.0
+  },
+  "duration": {
+    "host_s": 7.923,
+    "board_s": 7.9197,
+    "audio_s": 7.92
+  },
+  "counts": {
+    "audio_samples": 126720,
+    "audio_chunks": 495,
+    "imu_samples": 921,
+    "effective_audio_hz": 16000.66,
+    "effective_imu_hz": 116.29
+  },
+  "integrity": {
+    "received_stop_ack": true,
+    "seq_gaps": 0,
+    "crc_errors": 0,
+    "resync_bytes": 0,
+    "board_dropped_audio_chunks": 0,
+    "overflow_flagged_packets": 0,
+    "board_audio_chunks_sent": 495,
+    "board_imu_samples_sent": 921
+  }
+}

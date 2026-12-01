@@ -3,5 +3,13 @@ __pycache__/
 .DS_Store
 /data/
 
+# Jupyter runtime & collaboration artifacts
+.ipynb_checkpoints/
+.jupyter_ystore.db*
+.jupyter/
+
 # An internal skill exposed by an antigravity's bug
 skills/system/run-workflow
+
+# Local agent configurations
+.agent/
