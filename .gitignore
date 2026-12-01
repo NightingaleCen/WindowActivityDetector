@@ -2,3 +2,6 @@
 __pycache__/
 .DS_Store
 /data/
+
+# An internal skill exposed by an antigravity's bug
+skills/system/run-workflow
