@@ -1,0 +1,1827 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Inspect &amp; Label — Window Activity Detector</title>
+<script src="/labeler/plotly.min.js"></script>
+<style>
+  :root {
+    --bg: #f8fafc;
+    --surface: #ffffff;
+    --surface-2: #f1f5f9;
+    --border: #e2e8f0;
+    --border-strong: #cbd5e1;
+    --text: #0f172a;
+    --text-muted: #64748b;
+    --accent: #2563eb;
+    --accent-soft: rgba(37, 99, 235, 0.1);
+    --danger: #dc2626;
+    --danger-soft: rgba(220, 38, 38, 0.1);
+    --ok: #10b981;
+    --warn: #f59e0b;
+    --radius: 8px;
+    --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  }
+
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    height: 100%;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font);
+    font-size: 13px;
+    line-height: 1.4;
+  }
+
+  .app {
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    overflow: hidden;
+  }
+
+  /* Top filter & progress bar */
+  .topbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 14px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+  .filter-group {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .filter-group label {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--text-muted);
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+  }
+  select, input[type="text"], input[type="number"] {
+    height: 30px;
+    padding: 0 8px;
+    border: 1px solid var(--border-strong);
+    border-radius: 6px;
+    background: var(--surface);
+    color: var(--text);
+    font-family: var(--font);
+    font-size: 12.5px;
+    outline: none;
+  }
+  select:focus, input:focus {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px var(--accent-soft);
+  }
+  .search-input { width: 170px; }
+
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    height: 30px;
+    padding: 0 10px;
+    border-radius: 6px;
+    border: 1px solid var(--border-strong);
+    background: var(--surface);
+    color: var(--text);
+    font-size: 12.5px;
+    font-weight: 500;
+    cursor: pointer;
+    user-select: none;
+    white-space: nowrap;
+    transition: background 0.12s, border-color 0.12s, color 0.12s;
+  }
+  .btn:hover:not(:disabled) { background: var(--surface-2); }
+  .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+  .btn-primary {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+  }
+  .btn-primary:hover:not(:disabled) { background: #1d4ed8; }
+  .btn-danger {
+    color: var(--danger);
+    border-color: rgba(220, 38, 38, 0.35);
+    background: var(--surface);
+  }
+  .btn-danger:hover:not(:disabled) { background: var(--danger-soft); }
+  .btn-sm { height: 26px; padding: 0 8px; font-size: 12px; }
+  .btn-active {
+    background: var(--accent-soft);
+    border-color: var(--accent);
+    color: var(--accent);
+    font-weight: 600;
+  }
+
+  .stats-bar {
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    font-size: 12px;
+  }
+  .stat-pill {
+    padding: 3px 8px;
+    border-radius: 999px;
+    background: var(--surface-2);
+    color: var(--text);
+    font-weight: 500;
+    border: 1px solid var(--border);
+  }
+  .stat-pill strong { font-weight: 700; }
+
+  /* Main split workspace */
+  .workspace {
+    display: flex;
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  /* Left sidebar: recording list */
+  .sidebar {
+    width: 320px;
+    min-width: 260px;
+    max-width: 420px;
+    display: flex;
+    flex-direction: column;
+    background: var(--surface);
+    border-right: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+  .sidebar-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 8px 10px;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface-2);
+  }
+  .sidebar-header label {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    user-select: none;
+  }
+  .rec-list {
+    flex: 1;
+    overflow-y: auto;
+    padding: 6px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .rec-item {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 8px 9px;
+    border-radius: 7px;
+    border: 1px solid transparent;
+    cursor: pointer;
+    transition: background 0.1s, border-color 0.1s;
+  }
+  .rec-item:hover { background: var(--surface-2); }
+  .rec-item.active {
+    background: var(--accent-soft);
+    border-color: rgba(37, 99, 235, 0.4);
+  }
+  .rec-item input[type="checkbox"] {
+    margin-top: 3px;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+  .rec-body { flex: 1; min-width: 0; }
+  .rec-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+  }
+  .rec-title {
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .rec-sub {
+    font-size: 11px;
+    color: var(--text-muted);
+    font-family: var(--mono);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    margin-top: 1px;
+  }
+  .rec-tags {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-top: 4px;
+  }
+
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 1px 6px;
+    border-radius: 4px;
+    font-size: 11px;
+    font-weight: 600;
+  }
+  .badge-folder { background: #e2e8f0; color: #334155; }
+  .badge-unlabeled { background: #fef3c7; color: #b45309; }
+  .badge-bg { background: #e0f2fe; color: #0369a1; }
+  .badge-labeled { background: #dcfce7; color: #15803d; }
+  .badge-ok { background: rgba(16, 185, 129, 0.15); color: #059669; }
+  .badge-warn { background: rgba(245, 158, 11, 0.18); color: #d97706; }
+
+  .sidebar-footer {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 10px;
+    border-top: 1px solid var(--border);
+    background: var(--surface-2);
+  }
+  .sidebar-footer .btn { flex: 1; }
+
+  /* Right main stage */
+  .stage {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    overflow-y: auto;
+    padding: 10px 14px 18px;
+    gap: 10px;
+  }
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 10px 12px;
+  }
+
+  .rec-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .rec-header-info {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .rec-header-title {
+    font-size: 15px;
+    font-weight: 700;
+  }
+  .rec-header-code {
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--text-muted);
+    background: var(--surface-2);
+    padding: 2px 6px;
+    border-radius: 4px;
+  }
+  .rec-header-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  /* Labeling toolbar */
+  .toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+  }
+  .toolbar-section {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .toolbar-sep {
+    width: 1px;
+    height: 20px;
+    background: var(--border);
+  }
+  .class-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 28px;
+    padding: 0 10px;
+    border-radius: 6px;
+    border: 1.5px solid var(--border-strong);
+    background: var(--surface);
+    color: var(--text);
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+    user-select: none;
+  }
+  .class-pill .dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+  }
+  .class-pill .kbd {
+    font-size: 10px;
+    font-family: var(--mono);
+    opacity: 0.6;
+    background: rgba(15, 23, 42, 0.08);
+    padding: 0 4px;
+    border-radius: 3px;
+  }
+  .class-pill.active {
+    box-shadow: 0 0 0 2px rgba(15, 23, 42, 0.08);
+  }
+
+  .toggle-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 12px;
+    color: var(--text);
+    cursor: pointer;
+    user-select: none;
+  }
+
+  /* Audio bar */
+  .audio-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+  .audio-bar audio {
+    height: 32px;
+    flex: 1;
+    min-width: 200px;
+  }
+  .time-readout {
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--text-muted);
+    min-width: 105px;
+    text-align: right;
+  }
+
+  /* Plot container */
+  .plot-card {
+    padding: 6px 8px;
+    position: relative;
+  }
+  #plot {
+    width: 100%;
+    min-height: 460px;
+  }
+  .plot-hint {
+    font-size: 11.5px;
+    color: var(--text-muted);
+    padding: 2px 4px 4px;
+    display: flex;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  /* Intervals table */
+  .intervals-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 8px;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .intervals-title {
+    font-size: 13.5px;
+    font-weight: 700;
+  }
+  .warning-banner {
+    background: #fffbeb;
+    border: 1px solid #fcd34d;
+    color: #92400e;
+    padding: 6px 10px;
+    border-radius: 6px;
+    font-size: 12px;
+    margin-bottom: 8px;
+  }
+  .iv-table {
+    width: 100%;
+    border-collapse: collapse;
+  }
+  .iv-table th {
+    text-align: left;
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-muted);
+    padding: 5px 6px;
+    border-bottom: 1px solid var(--border);
+  }
+  .iv-table td {
+    padding: 5px 6px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: middle;
+  }
+  .iv-row { cursor: pointer; }
+  .iv-row:hover { background: var(--surface-2); }
+  .iv-row.selected { background: var(--accent-soft); }
+  .iv-num { width: 88px; font-family: var(--mono); }
+  .iv-note { width: 100%; min-width: 120px; }
+  .iv-dur { font-family: var(--mono); color: var(--text-muted); white-space: nowrap; }
+
+  .manual-add {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top: 1px dashed var(--border-strong);
+  }
+  .manual-add label {
+    font-size: 11.5px;
+    color: var(--text-muted);
+    font-weight: 600;
+  }
+
+  /* Metadata drawer */
+  .meta-pre {
+    margin: 0;
+    padding: 10px;
+    background: #0f172a;
+    color: #e2e8f0;
+    border-radius: 6px;
+    font-family: var(--mono);
+    font-size: 11.5px;
+    max-height: 260px;
+    overflow: auto;
+  }
+
+  .empty-state {
+    padding: 48px 20px;
+    text-align: center;
+    color: var(--text-muted);
+  }
+
+  /* Modal */
+  .modal-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(15, 23, 42, 0.45);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    z-index: 1000;
+  }
+  .modal-backdrop.open { display: flex; }
+  .modal {
+    background: var(--surface);
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    width: 440px;
+    max-width: 92vw;
+    padding: 16px 18px;
+    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.22);
+  }
+  .modal h3 { margin: 0 0 8px; font-size: 15px; }
+  .modal p { margin: 0 0 10px; color: var(--text-muted); }
+  .modal-list {
+    max-height: 160px;
+    overflow-y: auto;
+    background: var(--surface-2);
+    border-radius: 6px;
+    padding: 8px 10px;
+    font-family: var(--mono);
+    font-size: 11.5px;
+    margin-bottom: 14px;
+  }
+  .modal-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+
+  /* Toast */
+  #toast {
+    position: fixed;
+    right: 16px;
+    bottom: 16px;
+    padding: 8px 14px;
+    border-radius: 7px;
+    background: #0f172a;
+    color: #f8fafc;
+    font-size: 12.5px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+    opacity: 0;
+    transform: translateY(8px);
+    pointer-events: none;
+    transition: opacity 0.16s, transform 0.16s;
+    z-index: 1100;
+  }
+  #toast.show { opacity: 1; transform: translateY(0); }
+  #toast.err { background: #b91c1c; }
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- Top Filter & Stats Bar -->
+  <div class="topbar">
+    <div class="filter-group">
+      <label for="f-folder">Folder</label>
+      <select id="f-folder"><option value="All">All</option></select>
+    </div>
+    <div class="filter-group">
+      <label for="f-window">Window</label>
+      <select id="f-window"><option value="All">All</option></select>
+    </div>
+    <div class="filter-group">
+      <label for="f-session">Session</label>
+      <select id="f-session"><option value="All">All</option></select>
+    </div>
+    <div class="filter-group">
+      <label for="f-status">Status</label>
+      <select id="f-status">
+        <option value="All">All</option>
+        <option value="unlabeled">Unlabeled</option>
+        <option value="labeled">Labeled</option>
+        <option value="background_only">Background-only</option>
+      </select>
+    </div>
+    <input type="text" id="f-search" class="search-input" placeholder="Search ID / desc..." />
+    <button class="btn" id="btn-refresh" title="Reload recordings from disk">Refresh</button>
+
+    <div class="stats-bar" id="stats-bar"></div>
+    <a class="btn btn-sm" id="btn-fullscreen" href="/labeler" target="_blank" style="display:none;" title="Open in full browser tab">Full Page ↗</a>
+  </div>
+
+  <!-- Main Workspace -->
+  <div class="workspace">
+    <!-- Left Sidebar -->
+    <aside class="sidebar">
+      <div class="sidebar-header">
+        <label>
+          <input type="checkbox" id="chk-select-all" />
+          <span id="list-count">0 recordings</span>
+        </label>
+        <button class="btn btn-sm btn-danger" id="btn-batch-delete" disabled>Delete (0)</button>
+      </div>
+      <div class="rec-list" id="rec-list"></div>
+      <div class="sidebar-footer">
+        <button class="btn btn-sm" id="btn-prev" title="Previous recording (P)">← Prev</button>
+        <button class="btn btn-sm" id="btn-next" title="Next recording (N)">Next →</button>
+        <button class="btn btn-sm btn-primary" id="btn-next-unlabeled" title="Jump to next unlabeled (U)">Next Unlabeled</button>
+      </div>
+    </aside>
+
+    <!-- Right Main Stage -->
+    <main class="stage" id="stage">
+      <div class="card empty-state" id="empty-stage">
+        Select a recording on the left to inspect and label.
+      </div>
+
+      <div id="active-stage" style="display:none; flex-direction:column; gap:10px;">
+        <!-- Recording Header -->
+        <div class="card rec-header">
+          <div class="rec-header-info">
+            <span class="rec-header-title" id="hdr-title">—</span>
+            <span class="rec-header-code" id="hdr-id">—</span>
+            <span id="hdr-integrity"></span>
+            <span id="hdr-status-badge"></span>
+            <span style="color:var(--text-muted); font-size:12px;" id="hdr-rates"></span>
+          </div>
+          <div class="rec-header-actions">
+            <button class="btn btn-sm" id="btn-mark-bg" title="Save empty labels.csv and move to next unlabeled (B)">Mark Background-Only</button>
+            <button class="btn btn-sm" id="btn-reset-labels" title="Delete labels.csv so recording becomes unlabeled">Reset Unlabeled</button>
+            <button class="btn btn-sm" id="btn-toggle-meta">Metadata</button>
+            <button class="btn btn-sm btn-danger" id="btn-delete-current">Delete</button>
+          </div>
+        </div>
+
+        <!-- Labeling & View Toolbar -->
+        <div class="card toolbar">
+          <div class="toolbar-section" id="class-picker"></div>
+          <div class="toolbar-sep"></div>
+          <div class="toolbar-section">
+            <button class="btn btn-sm btn-active" id="btn-mode-select" title="Drag horizontally on plot to select interval (Z)">Drag: Select</button>
+            <button class="btn btn-sm" id="btn-mode-zoom" title="Drag on plot to zoom (Z)">Drag: Zoom</button>
+            <button class="btn btn-sm" id="btn-reset-zoom">Reset Zoom</button>
+          </div>
+          <div class="toolbar-sep"></div>
+          <label class="toggle-chip" title="Immediately add &amp; save interval when dragging on chart">
+            <input type="checkbox" id="chk-auto-add" checked /> Auto-add on drag
+          </label>
+          <div class="toolbar-sep"></div>
+          <div class="toolbar-section">
+            <label class="toggle-chip"><input type="checkbox" id="chk-dyn-accel" checked /> ‖Δa‖</label>
+            <label class="toggle-chip"><input type="checkbox" id="chk-raw-accel" /> 3-Axis</label>
+            <label class="toggle-chip"><input type="checkbox" id="chk-gyro" /> Gyro</label>
+            <label class="toggle-chip"><input type="checkbox" id="chk-rms" checked /> Audio RMS</label>
+            <label class="toggle-chip"><input type="checkbox" id="chk-spec" checked /> Spectrogram</label>
+          </div>
+        </div>
+
+        <!-- Audio Playback Bar -->
+        <div class="card audio-bar">
+          <button class="btn btn-sm btn-primary" id="btn-play-pause" title="Play / Pause (Space)">▶ Play</button>
+          <button class="btn btn-sm" id="btn-play-selected" disabled title="Play selected interval (S)">▶ Play Interval</button>
+          <audio id="audio-el" controls preload="auto"></audio>
+          <span class="time-readout" id="time-readout">0.00 / 0.00 s</span>
+        </div>
+
+        <!-- Synchronized Signal Plot -->
+        <div class="card plot-card">
+          <div class="plot-hint">
+            <span>Tip: Drag horizontally across any channel to mark an event interval. Unlabeled time defaults to <strong>background</strong>.</span>
+            <span>Shortcuts: <code>1–4</code> class · <code>Space</code> play · <code>S</code> play interval · <code>Z</code> select/zoom · <code>B</code> bg-only · <code>N/P/U</code> nav</span>
+          </div>
+          <div id="plot"></div>
+        </div>
+
+        <!-- Intervals Editor -->
+        <div class="card">
+          <div class="intervals-header">
+            <span class="intervals-title" id="intervals-title">Labeled Intervals (0)</span>
+            <span style="font-size:12px; color:var(--text-muted);" id="save-indicator">Saved</span>
+          </div>
+          <div class="warning-banner" id="warning-banner" style="display:none;"></div>
+          <div id="intervals-container"></div>
+
+          <div class="manual-add">
+            <label>Manual / Staged:</label>
+            <input type="number" id="add-start" class="iv-num" step="0.05" min="0" placeholder="start (s)" />
+            <span>→</span>
+            <input type="number" id="add-end" class="iv-num" step="0.05" min="0" placeholder="end (s)" />
+            <select id="add-label"></select>
+            <input type="text" id="add-note" style="flex:1; min-width:130px;" placeholder="optional note (e.g. gentle, firm)" />
+            <button class="btn btn-sm btn-primary" id="btn-add-interval">+ Add</button>
+          </div>
+        </div>
+
+        <!-- Collapsible Metadata -->
+        <div class="card" id="meta-card" style="display:none;">
+          <div class="intervals-header">
+            <span class="intervals-title">Recording Metadata (meta.json)</span>
+          </div>
+          <pre class="meta-pre" id="meta-pre"></pre>
+        </div>
+      </div>
+    </main>
+  </div>
+</div>
+
+<!-- Delete Confirmation Modal -->
+<div class="modal-backdrop" id="delete-modal">
+  <div class="modal">
+    <h3>Permanently delete recording(s)?</h3>
+    <p>This will permanently remove the selected recording folder(s) and their labels from disk. This action cannot be undone.</p>
+    <div class="modal-list" id="delete-modal-list"></div>
+    <div class="modal-actions">
+      <button class="btn" id="btn-cancel-delete">Cancel</button>
+      <button class="btn btn-danger" id="btn-confirm-delete" style="background:var(--danger); color:#fff; border-color:var(--danger);">Delete Permanently</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script>
+(() => {
+  const state = {
+    classes: ["open", "close", "knock", "ignore"],
+    colors: {
+      open:   { line: "#10b981", fill: "rgba(16, 185, 129, 0.22)", badge_bg: "rgba(16, 185, 129, 0.16)", badge_text: "#059669" },
+      close:  { line: "#3b82f6", fill: "rgba(59, 130, 246, 0.22)", badge_bg: "rgba(59, 130, 246, 0.16)", badge_text: "#2563eb" },
+      knock:  { line: "#f97316", fill: "rgba(249, 115, 22, 0.24)", badge_bg: "rgba(249, 115, 22, 0.16)", badge_text: "#ea580c" },
+      ignore: { line: "#64748b", fill: "rgba(100, 116, 139, 0.24)", badge_bg: "rgba(100, 116, 139, 0.16)", badge_text: "#475569" },
+    },
+    recordings: [],
+    checkedPaths: new Set(),
+    activePath: null,
+    currentRec: null,
+    intervals: [],
+    selectedIdx: -1,
+    activeClass: "open",
+    dragMode: "select", // "select" | "zoom"
+    pendingDeletePaths: [],
+    segmentStopAt: null,
+    playheadRaf: null,
+    plotReady: false,
+    warnings: [],
+    saving: false,
+  };
+
+  const $ = (id) => document.getElementById(id);
+
+  // Show Full Page link when embedded inside Gradio iframe
+  if (window.self !== window.top) {
+    $("btn-fullscreen").style.display = "inline-flex";
+  }
+
+  let toastTimer = null;
+  function showToast(msg, isErr = false) {
+    const el = $("toast");
+    el.textContent = msg;
+    el.className = isErr ? "show err" : "show";
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { el.className = ""; }, 2600);
+  }
+
+  async function api(url, opts = {}) {
+    const res = await fetch(url, opts);
+    if (!res.ok) {
+      let detail = `HTTP ${res.status}`;
+      try {
+        const data = await res.json();
+        if (data.detail) detail = data.detail;
+      } catch {}
+      throw new Error(detail);
+    }
+    return res.json();
+  }
+
+  function buildClassControls() {
+    const picker = $("class-picker");
+    picker.innerHTML = "";
+    const addSel = $("add-label");
+    addSel.innerHTML = "";
+
+    state.classes.forEach((cls, idx) => {
+      const col = state.colors[cls] || { line: "#64748b", badge_bg: "#f1f5f9", badge_text: "#334155" };
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "class-pill" + (state.activeClass === cls ? " active" : "");
+      btn.dataset.cls = cls;
+      if (state.activeClass === cls) {
+        btn.style.borderColor = col.line;
+        btn.style.background = col.badge_bg;
+        btn.style.color = col.badge_text;
+      }
+      btn.innerHTML = `<span class="dot" style="background:${col.line}"></span>${cls}<span class="kbd">${idx + 1}</span>`;
+      btn.addEventListener("click", () => setActiveClass(cls));
+      picker.appendChild(btn);
+
+      const opt = document.createElement("option");
+      opt.value = cls;
+      opt.textContent = cls;
+      addSel.appendChild(opt);
+    });
+    addSel.value = state.activeClass;
+  }
+
+  function setActiveClass(cls) {
+    if (!state.classes.includes(cls)) return;
+    state.activeClass = cls;
+    buildClassControls();
+  }
+
+  function populateSelect(sel, values, currentVal, allLabel = "All") {
+    sel.innerHTML = "";
+    const allOpt = document.createElement("option");
+    allOpt.value = "All";
+    allOpt.textContent = allLabel;
+    sel.appendChild(allOpt);
+    values.forEach((v) => {
+      const opt = document.createElement("option");
+      opt.value = v;
+      opt.textContent = v;
+      sel.appendChild(opt);
+    });
+    sel.value = values.includes(currentVal) ? currentVal : "All";
+  }
+
+  function renderStats(stats) {
+    const reviewed = stats.labeled + stats.background_only;
+    const parts = [
+      `<span class="stat-pill">Reviewed <strong>${reviewed}/${stats.total}</strong></span>`,
+    ];
+    for (const cls of state.classes) {
+      const n = (stats.class_counts && stats.class_counts[cls]) || 0;
+      const col = state.colors[cls]?.line || "#64748b";
+      parts.push(
+        `<span class="stat-pill"><span style="display:inline-block;width:7px;height:7px;border-radius:50%;background:${col};margin-right:4px;"></span>${cls} <strong>${n}</strong></span>`
+      );
+    }
+    if (stats.background_only > 0) {
+      parts.push(`<span class="stat-pill">bg-only <strong>${stats.background_only}</strong></span>`);
+    }
+    $("stats-bar").innerHTML = parts.join("");
+  }
+
+  function statusBadgeHtml(status, summary) {
+    if (status === "labeled") {
+      return `<span class="badge badge-labeled">${escapeHtml(summary)}</span>`;
+    }
+    if (status === "background_only") {
+      return `<span class="badge badge-bg">bg-only</span>`;
+    }
+    return `<span class="badge badge-unlabeled">unlabeled</span>`;
+  }
+
+  function escapeHtml(s) {
+    return String(s || "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function renderRecordingList() {
+    const listEl = $("rec-list");
+    const folderFilter = $("f-folder").value;
+    listEl.innerHTML = "";
+
+    // Keep checkedPaths only for visible items
+    const visibleSet = new Set(state.recordings.map((r) => r.rel_path));
+    for (const p of Array.from(state.checkedPaths)) {
+      if (!visibleSet.has(p)) state.checkedPaths.delete(p);
+    }
+    updateBatchDeleteUI();
+
+    $("list-count").textContent = `${state.recordings.length} recording${state.recordings.length === 1 ? "" : "s"}`;
+
+    if (state.recordings.length === 0) {
+      listEl.innerHTML = '<div class="empty-state" style="padding:28px 12px;">No recordings match current filters.</div>';
+      return;
+    }
+
+    for (const rec of state.recordings) {
+      const div = document.createElement("div");
+      div.className = "rec-item" + (rec.rel_path === state.activePath ? " active" : "");
+
+      const chk = document.createElement("input");
+      chk.type = "checkbox";
+      chk.checked = state.checkedPaths.has(rec.rel_path);
+      chk.addEventListener("click", (e) => e.stopPropagation());
+      chk.addEventListener("change", () => {
+        if (chk.checked) state.checkedPaths.add(rec.rel_path);
+        else state.checkedPaths.delete(rec.rel_path);
+        updateBatchDeleteUI();
+      });
+
+      const body = document.createElement("div");
+      body.className = "rec-body";
+      const title = rec.description || rec.recording_id;
+      const folderTag = folderFilter === "All" && rec.folder !== "."
+        ? `<span class="badge badge-folder">${escapeHtml(rec.folder)}</span>`
+        : "";
+      const integTag = rec.integrity_ok
+        ? ""
+        : `<span class="badge badge-warn">WARN</span>`;
+
+      body.innerHTML = `
+        <div class="rec-top">
+          <span class="rec-title" title="${escapeHtml(title)}">${escapeHtml(title)}</span>
+          <span style="font-family:var(--mono); font-size:11px; color:var(--text-muted);">${rec.duration_s.toFixed(1)}s</span>
+        </div>
+        <div class="rec-sub" title="${escapeHtml(rec.recording_id)}">${escapeHtml(rec.window_id)}/${escapeHtml(rec.session_id)} · ${escapeHtml(rec.recording_id)}</div>
+        <div class="rec-tags">
+          ${folderTag}
+          ${statusBadgeHtml(rec.label_status, rec.label_summary)}
+          ${integTag}
+        </div>
+      `;
+
+      div.appendChild(chk);
+      div.appendChild(body);
+      div.addEventListener("click", () => selectRecording(rec.rel_path));
+      listEl.appendChild(div);
+    }
+  }
+
+  function updateBatchDeleteUI() {
+    const n = state.checkedPaths.size;
+    const btn = $("btn-batch-delete");
+    btn.textContent = `Delete (${n})`;
+    btn.disabled = n === 0;
+    const allChk = $("chk-select-all");
+    allChk.checked = state.recordings.length > 0 && n === state.recordings.length;
+    allChk.indeterminate = n > 0 && n < state.recordings.length;
+  }
+
+  async function refreshRecordings(preserveSelection = true) {
+    const folder = $("f-folder").value;
+    const win = $("f-window").value;
+    const sess = $("f-session").value;
+    const status = $("f-status").value;
+    const search = $("f-search").value.trim();
+
+    const params = new URLSearchParams({ folder, window: win, session: sess, status, search });
+    try {
+      const data = await api(`/api/labeler/recordings?${params.toString()}`);
+      populateSelect($("f-folder"), data.folders, folder, "All folders");
+      populateSelect($("f-window"), data.windows, win, "All");
+      populateSelect($("f-session"), data.sessions, sess, "All");
+      state.recordings = data.recordings;
+      renderStats(data.stats);
+      renderRecordingList();
+
+      const stillExists = preserveSelection && state.activePath &&
+        state.recordings.some((r) => r.rel_path === state.activePath);
+
+      if (!stillExists) {
+        if (state.recordings.length > 0) {
+          await selectRecording(state.recordings[0].rel_path);
+        } else {
+          state.activePath = null;
+          state.currentRec = null;
+          $("empty-stage").style.display = "block";
+          $("active-stage").style.display = "none";
+        }
+      }
+    } catch (err) {
+      showToast(`Failed to load recordings: ${err.message}`, true);
+    }
+  }
+
+  async function selectRecording(relPath) {
+    stopAudio();
+    state.activePath = relPath;
+    state.selectedIdx = -1;
+    state.warnings = [];
+    renderRecordingList();
+
+    try {
+      const includeSpec = $("chk-spec").checked;
+      const rec = await api(
+        `/api/labeler/recording?path=${encodeURIComponent(relPath)}&include_spectrogram=${includeSpec}`
+      );
+      state.currentRec = rec;
+      state.intervals = rec.labels || [];
+
+      $("empty-stage").style.display = "none";
+      $("active-stage").style.display = "flex";
+
+      renderHeader();
+      setupAudio(rec);
+      renderIntervalsTable();
+      renderPlot(true);
+
+      $("meta-pre").textContent = JSON.stringify(rec.meta, null, 2);
+      $("add-start").value = "";
+      $("add-end").value = "";
+      $("add-note").value = "";
+    } catch (err) {
+      showToast(`Failed to load recording: ${err.message}`, true);
+    }
+  }
+
+  function renderHeader() {
+    const rec = state.currentRec;
+    if (!rec) return;
+    const meta = rec.meta || {};
+    const desc = meta.description || meta.label || rec.rel_path.split("/").pop();
+    const counts = meta.counts || {};
+    const integ = meta.integrity || {};
+    const issues = !integ.received_stop_ack || (integ.seq_gaps || 0) > 0 ||
+                   (integ.crc_errors || 0) > 0 || (integ.board_dropped_audio_chunks || 0) > 0;
+
+    $("hdr-title").textContent = desc;
+    $("hdr-id").textContent = rec.rel_path;
+    $("hdr-integrity").innerHTML = issues
+      ? '<span class="badge badge-warn">WARN</span>'
+      : '<span class="badge badge-ok">OK</span>';
+    $("hdr-status-badge").innerHTML = statusBadgeHtml(rec.label_status, rec.label_summary);
+    $("hdr-rates").textContent =
+      `${rec.duration_s.toFixed(2)} s · Audio ${Math.round(counts.effective_audio_hz || 0)} Hz · IMU ${(counts.effective_imu_hz || 0).toFixed(1)} Hz`;
+  }
+
+  function setupAudio(rec) {
+    const audio = $("audio-el");
+    audio.src = rec.audio_url;
+    audio.load();
+    updateTimeReadout(0, rec.duration_s);
+    $("btn-play-pause").textContent = "▶ Play";
+  }
+
+  function updateTimeReadout(cur, dur) {
+    $("time-readout").textContent = `${cur.toFixed(2)} / ${(dur || 0).toFixed(2)} s`;
+  }
+
+  function stopAudio() {
+    const audio = $("audio-el");
+    audio.pause();
+    state.segmentStopAt = null;
+    if (state.playheadRaf) {
+      cancelAnimationFrame(state.playheadRaf);
+      state.playheadRaf = null;
+    }
+    $("btn-play-pause").textContent = "▶ Play";
+  }
+
+  function buildPlotShapes(playheadTime = null) {
+    const shapes = [];
+    state.intervals.forEach((iv, idx) => {
+      const col = state.colors[iv.label] || { line: "#64748b", fill: "rgba(100,116,139,0.2)" };
+      const isSel = idx === state.selectedIdx;
+      shapes.push({
+        type: "rect",
+        xref: "x",
+        yref: "paper",
+        x0: iv.start_s,
+        x1: iv.end_s,
+        y0: 0,
+        y1: 1,
+        fillcolor: col.fill,
+        line: {
+          color: col.line,
+          width: isSel ? 2.6 : 1.3,
+        },
+        layer: "above",
+      });
+    });
+
+    if (playheadTime !== null && playheadTime >= 0) {
+      shapes.push({
+        type: "line",
+        xref: "x",
+        yref: "paper",
+        x0: playheadTime,
+        x1: playheadTime,
+        y0: 0,
+        y1: 1,
+        line: { color: "#dc2626", width: 1.8 },
+        layer: "above",
+      });
+    }
+    return shapes;
+  }
+
+  function buildPlotAnnotations() {
+    const anns = [];
+    state.intervals.forEach((iv, idx) => {
+      const col = state.colors[iv.label] || { line: "#64748b" };
+      const isSel = idx === state.selectedIdx;
+      anns.push({
+        x: (iv.start_s + iv.end_s) / 2,
+        y: 1.015,
+        xref: "x",
+        yref: "paper",
+        text: isSel ? `<b>${iv.label}</b>` : iv.label,
+        showarrow: false,
+        font: { size: 11, color: col.line },
+        bgcolor: "rgba(255,255,255,0.88)",
+        bordercolor: isSel ? col.line : "rgba(0,0,0,0)",
+        borderwidth: isSel ? 1 : 0,
+        borderpad: 2,
+      });
+    });
+    return anns;
+  }
+
+  function renderPlot(resetZoom = false) {
+    const rec = state.currentRec;
+    if (!rec) return;
+
+    const showDyn = $("chk-dyn-accel").checked;
+    const showRaw = $("chk-raw-accel").checked;
+    const showGyro = $("chk-gyro").checked;
+    const showRms = $("chk-rms").checked;
+    const showSpec = $("chk-spec").checked && rec.spectrogram !== null;
+
+    const panels = [];
+    if (showDyn || showRaw) panels.push("accel");
+    if (showGyro) panels.push("gyro");
+    panels.push("audio");
+    if (showSpec) panels.push("spec");
+
+    const nPanels = panels.length;
+    const gap = 0.05;
+    const totalH = 1.0 - gap * (nPanels - 1);
+    const weights = panels.map((p) => (p === "spec" ? 1.25 : 1.0));
+    const wSum = weights.reduce((a, b) => a + b, 0);
+
+    // Compute domains top-to-bottom
+    const domains = [];
+    let top = 1.0;
+    for (let i = 0; i < nPanels; i++) {
+      const h = (weights[i] / wSum) * totalH;
+      const bottom = Math.max(0, top - h);
+      domains.push([bottom, top]);
+      top = bottom - gap;
+    }
+
+    const traces = [];
+    const layout = {
+      template: "plotly_white",
+      height: Math.max(440, nPanels * 165),
+      margin: { l: 56, r: 18, t: 30, b: 38 },
+      hovermode: "x unified",
+      dragmode: state.dragMode,
+      selectdirection: "h",
+      uirevision: resetZoom ? `${rec.rel_path}_${Date.now()}` : rec.rel_path,
+      showlegend: true,
+      legend: { orientation: "h", x: 1, xanchor: "right", y: 1.06, font: { size: 11 } },
+      shapes: buildPlotShapes(),
+      annotations: buildPlotAnnotations(),
+    };
+
+    const imu = rec.imu;
+    const aud = rec.audio;
+
+    panels.forEach((panel, idx) => {
+      const axisNum = idx + 1;
+      const xRef = axisNum === 1 ? "x" : `x${axisNum}`;
+      const yRef = axisNum === 1 ? "y" : `y${axisNum}`;
+      const xKey = axisNum === 1 ? "xaxis" : `xaxis${axisNum}`;
+      const yKey = axisNum === 1 ? "yaxis" : `yaxis${axisNum}`;
+      const isBottom = idx === nPanels - 1;
+
+      layout[xKey] = {
+        anchor: yRef,
+        matches: axisNum === 1 ? undefined : "x",
+        showticklabels: isBottom,
+        title: isBottom ? { text: "Time (s)", font: { size: 12 } } : undefined,
+        range: [0, rec.duration_s],
+        zeroline: false,
+      };
+      layout[yKey] = {
+        domain: domains[idx],
+        anchor: xRef,
+        zeroline: false,
+      };
+
+      if (panel === "accel") {
+        layout[yKey].title = { text: "Accel (g)", font: { size: 11 } };
+        if (showDyn) {
+          traces.push({
+            x: imu.t, y: imu.dyn_mag, name: "‖Δa‖",
+            type: "scatter", mode: "lines",
+            line: { color: "#0f172a", width: 1.4 },
+            xaxis: xRef, yaxis: yRef,
+          });
+        }
+        if (showRaw) {
+          traces.push(
+            { x: imu.t, y: imu.ax, name: "ax", type: "scatter", mode: "lines", line: { color: "#ef4444", width: 1.1 }, xaxis: xRef, yaxis: yRef },
+            { x: imu.t, y: imu.ay, name: "ay", type: "scatter", mode: "lines", line: { color: "#10b981", width: 1.1 }, xaxis: xRef, yaxis: yRef },
+            { x: imu.t, y: imu.az, name: "az", type: "scatter", mode: "lines", line: { color: "#3b82f6", width: 1.1 }, xaxis: xRef, yaxis: yRef }
+          );
+        }
+      } else if (panel === "gyro") {
+        layout[yKey].title = { text: "Gyro (°/s)", font: { size: 11 } };
+        traces.push(
+          { x: imu.t, y: imu.gx, name: "gx", type: "scatter", mode: "lines", line: { color: "#f97316", width: 1.1 }, xaxis: xRef, yaxis: yRef },
+          { x: imu.t, y: imu.gy, name: "gy", type: "scatter", mode: "lines", line: { color: "#14b8a6", width: 1.1 }, xaxis: xRef, yaxis: yRef },
+          { x: imu.t, y: imu.gz, name: "gz", type: "scatter", mode: "lines", line: { color: "#8b5cf6", width: 1.1 }, xaxis: xRef, yaxis: yRef }
+        );
+      } else if (panel === "audio") {
+        layout[yKey].title = { text: "Audio", font: { size: 11 } };
+        traces.push({
+          x: aud.t, y: aud.y, name: "waveform",
+          type: "scatter", mode: "lines",
+          line: { color: "rgba(2, 132, 199, 0.55)", width: 1.0 },
+          xaxis: xRef, yaxis: yRef,
+        });
+        if (showRms) {
+          traces.push({
+            x: aud.rms_t, y: aud.rms_y, name: "RMS (50ms)",
+            type: "scatter", mode: "lines",
+            line: { color: "#0369a1", width: 1.5 },
+            xaxis: xRef, yaxis: yRef,
+          });
+        }
+      } else if (panel === "spec") {
+        layout[yKey].title = { text: "Spec (kHz)", font: { size: 11 } };
+        traces.push({
+          x: rec.spectrogram.t,
+          y: rec.spectrogram.f_khz,
+          z: rec.spectrogram.z_db,
+          zmin: rec.spectrogram.zmin,
+          zmax: rec.spectrogram.zmax,
+          type: "heatmap",
+          colorscale: "Viridis",
+          showscale: false,
+          name: "spectrogram",
+          xaxis: xRef,
+          yaxis: yRef,
+          hovertemplate: "t=%{x:.2f}s<br>f=%{y:.2f}kHz<br>%{z:.1f} dB<extra></extra>",
+        });
+      }
+    });
+
+    const plotEl = $("plot");
+    Plotly.react(plotEl, traces, layout, {
+      responsive: true,
+      displaylogo: false,
+      modeBarButtonsToRemove: ["lasso2d", "autoScale2d"],
+    });
+
+    if (!state.plotReady) {
+      state.plotReady = true;
+      plotEl.on("plotly_selected", onPlotSelected);
+      plotEl.on("plotly_click", onPlotClick);
+    }
+  }
+
+  function updatePlotOverlaysOnly(playheadTime = null) {
+    if (!state.plotReady || !state.currentRec) return;
+    Plotly.relayout($("plot"), {
+      shapes: buildPlotShapes(playheadTime),
+      annotations: buildPlotAnnotations(),
+    });
+  }
+
+  function onPlotSelected(ev) {
+    if (!ev || !ev.range || !state.currentRec) return;
+    const xKey = Object.keys(ev.range).find((k) => k.startsWith("x"));
+    if (!xKey) return;
+    let [x0, x1] = ev.range[xKey];
+    if (x0 > x1) [x0, x1] = [x1, x0];
+
+    x0 = Math.max(0, Math.round(x0 * 1000) / 1000);
+    x1 = Math.min(state.currentRec.duration_s, Math.round(x1 * 1000) / 1000);
+
+    // Clear Plotly's unselected-point dimming immediately
+    const plotEl = $("plot");
+    const nTraces = (plotEl.data || []).length;
+    if (nTraces > 0) {
+      Plotly.restyle(plotEl, { selectedpoints: new Array(nTraces).fill(null) });
+    }
+
+    if (x1 - x0 < 0.03) return;
+
+    $("add-start").value = x0.toFixed(3);
+    $("add-end").value = x1.toFixed(3);
+    $("add-label").value = state.activeClass;
+
+    if ($("chk-auto-add").checked) {
+      addInterval(x0, x1, state.activeClass, "");
+    } else {
+      showToast(`Staged ${x0.toFixed(2)} – ${x1.toFixed(2)} s (click + Add to save)`);
+    }
+  }
+
+  function onPlotClick(ev) {
+    if (!ev || !ev.points || ev.points.length === 0 || !state.currentRec) return;
+    const t = Number(ev.points[0].x);
+    if (Number.isNaN(t)) return;
+
+    // If user clicked inside an existing labeled interval, select it
+    const hitIdx = state.intervals.findIndex((iv) => t >= iv.start_s && t <= iv.end_s);
+    if (hitIdx !== -1 && hitIdx !== state.selectedIdx) {
+      state.selectedIdx = hitIdx;
+      renderIntervalsTable();
+      updatePlotOverlaysOnly();
+    }
+  }
+
+  async function addInterval(start_s, end_s, label, note = "") {
+    if (!state.currentRec) return;
+    if (Number.isNaN(start_s) || Number.isNaN(end_s) || end_s <= start_s) {
+      showToast("End time must be greater than start time.", true);
+      return;
+    }
+    const next = [...state.intervals, { start_s, end_s, label, note }];
+    await persistIntervals(next, { selectTarget: { start_s, end_s, label } });
+  }
+
+  async function persistIntervals(intervals, opts = {}) {
+    if (!state.currentRec) return;
+    state.saving = true;
+    $("save-indicator").textContent = "Saving…";
+
+    try {
+      const res = await api("/api/labeler/labels", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          path: state.currentRec.rel_path,
+          intervals,
+        }),
+      });
+
+      state.intervals = res.labels || [];
+      state.warnings = res.warnings || [];
+      state.currentRec.label_status = res.status;
+      state.currentRec.label_summary = res.summary;
+      state.currentRec.labels = state.intervals;
+
+      if (opts.selectTarget) {
+        const t = opts.selectTarget;
+        state.selectedIdx = state.intervals.findIndex(
+          (iv) => Math.abs(iv.start_s - t.start_s) < 0.01 &&
+                  Math.abs(iv.end_s - t.end_s) < 0.01 &&
+                  iv.label === t.label
+        );
+      } else if (state.selectedIdx >= state.intervals.length) {
+        state.selectedIdx = state.intervals.length - 1;
+      }
+
+      $("save-indicator").textContent = "Saved to labels.csv";
+      renderHeader();
+      renderIntervalsTable();
+      updatePlotOverlaysOnly();
+
+      // Update sidebar item & stats without reloading plot
+      await syncSidebarMetadata();
+    } catch (err) {
+      $("save-indicator").textContent = "Save failed";
+      showToast(`Save error: ${err.message}`, true);
+    } finally {
+      state.saving = false;
+    }
+  }
+
+  async function syncSidebarMetadata() {
+    const folder = $("f-folder").value;
+    const win = $("f-window").value;
+    const sess = $("f-session").value;
+    const status = $("f-status").value;
+    const search = $("f-search").value.trim();
+    const params = new URLSearchParams({ folder, window: win, session: sess, status, search });
+    try {
+      const data = await api(`/api/labeler/recordings?${params.toString()}`);
+      state.recordings = data.recordings;
+      renderStats(data.stats);
+      renderRecordingList();
+    } catch {}
+  }
+
+  function renderIntervalsTable() {
+    $("intervals-title").textContent = `Labeled Intervals (${state.intervals.length})`;
+    const warnEl = $("warning-banner");
+    if (state.warnings.length > 0) {
+      warnEl.style.display = "block";
+      warnEl.textContent = "Warning: " + state.warnings.join(" | ");
+    } else {
+      warnEl.style.display = "none";
+    }
+
+    $("btn-play-selected").disabled = state.selectedIdx < 0 || state.selectedIdx >= state.intervals.length;
+
+    const box = $("intervals-container");
+    if (state.intervals.length === 0) {
+      const msg = state.currentRec?.label_status === "background_only"
+        ? "Confirmed background-only (0 active events)."
+        : "No intervals yet — drag horizontally across the chart above to add one, or click Mark Background-Only.";
+      box.innerHTML = `<div style="color:var(--text-muted); padding:6px 2px;">${msg}</div>`;
+      return;
+    }
+
+    const table = document.createElement("table");
+    table.className = "iv-table";
+    table.innerHTML = `
+      <thead>
+        <tr>
+          <th style="width:120px;">Class</th>
+          <th style="width:100px;">Start (s)</th>
+          <th style="width:100px;">End (s)</th>
+          <th style="width:65px;">Dur</th>
+          <th>Note</th>
+          <th style="width:120px;">Actions</th>
+        </tr>
+      </thead>
+      <tbody></tbody>
+    `;
+    const tbody = table.querySelector("tbody");
+
+    state.intervals.forEach((iv, idx) => {
+      const tr = document.createElement("tr");
+      tr.className = "iv-row" + (idx === state.selectedIdx ? " selected" : "");
+      tr.addEventListener("click", () => {
+        if (state.selectedIdx !== idx) {
+          state.selectedIdx = idx;
+          renderIntervalsTable();
+          updatePlotOverlaysOnly();
+        }
+      });
+
+      const col = state.colors[iv.label] || { line: "#64748b" };
+
+      // Class cell
+      const tdCls = document.createElement("td");
+      const clsSel = document.createElement("select");
+      clsSel.style.borderLeft = `4px solid ${col.line}`;
+      state.classes.forEach((c) => {
+        const opt = document.createElement("option");
+        opt.value = c;
+        opt.textContent = c;
+        clsSel.appendChild(opt);
+      });
+      clsSel.value = iv.label;
+      clsSel.addEventListener("click", (e) => e.stopPropagation());
+      clsSel.addEventListener("change", () => {
+        const updated = state.intervals.map((item, i) =>
+          i === idx ? { ...item, label: clsSel.value } : item
+        );
+        persistIntervals(updated, { selectTarget: updated[idx] });
+      });
+      tdCls.appendChild(clsSel);
+
+      // Start cell
+      const tdStart = document.createElement("td");
+      const inpStart = document.createElement("input");
+      inpStart.type = "number";
+      inpStart.className = "iv-num";
+      inpStart.step = "0.05";
+      inpStart.min = "0";
+      inpStart.value = iv.start_s.toFixed(3);
+      inpStart.addEventListener("click", (e) => e.stopPropagation());
+      inpStart.addEventListener("change", () => {
+        const val = parseFloat(inpStart.value);
+        if (Number.isNaN(val)) return;
+        const updated = state.intervals.map((item, i) =>
+          i === idx ? { ...item, start_s: val } : item
+        );
+        persistIntervals(updated, { selectTarget: updated[idx] });
+      });
+      tdStart.appendChild(inpStart);
+
+      // End cell
+      const tdEnd = document.createElement("td");
+      const inpEnd = document.createElement("input");
+      inpEnd.type = "number";
+      inpEnd.className = "iv-num";
+      inpEnd.step = "0.05";
+      inpEnd.min = "0";
+      inpEnd.value = iv.end_s.toFixed(3);
+      inpEnd.addEventListener("click", (e) => e.stopPropagation());
+      inpEnd.addEventListener("change", () => {
+        const val = parseFloat(inpEnd.value);
+        if (Number.isNaN(val)) return;
+        const updated = state.intervals.map((item, i) =>
+          i === idx ? { ...item, end_s: val } : item
+        );
+        persistIntervals(updated, { selectTarget: updated[idx] });
+      });
+      tdEnd.appendChild(inpEnd);
+
+      // Duration cell
+      const tdDur = document.createElement("td");
+      tdDur.className = "iv-dur";
+      tdDur.textContent = `${(iv.end_s - iv.start_s).toFixed(2)}s`;
+
+      // Note cell
+      const tdNote = document.createElement("td");
+      const inpNote = document.createElement("input");
+      inpNote.type = "text";
+      inpNote.className = "iv-note";
+      inpNote.value = iv.note || "";
+      inpNote.placeholder = "note...";
+      inpNote.addEventListener("click", (e) => e.stopPropagation());
+      inpNote.addEventListener("change", () => {
+        const updated = state.intervals.map((item, i) =>
+          i === idx ? { ...item, note: inpNote.value.trim() } : item
+        );
+        persistIntervals(updated, { selectTarget: updated[idx] });
+      });
+      tdNote.appendChild(inpNote);
+
+      // Actions cell
+      const tdAct = document.createElement("td");
+      tdAct.style.whiteSpace = "nowrap";
+      const playBtn = document.createElement("button");
+      playBtn.className = "btn btn-sm";
+      playBtn.textContent = "▶";
+      playBtn.title = "Play this interval";
+      playBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        state.selectedIdx = idx;
+        renderIntervalsTable();
+        playInterval(iv);
+      });
+
+      const delBtn = document.createElement("button");
+      delBtn.className = "btn btn-sm btn-danger";
+      delBtn.style.marginLeft = "4px";
+      delBtn.textContent = "✕";
+      delBtn.title = "Delete interval";
+      delBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const updated = state.intervals.filter((_, i) => i !== idx);
+        if (state.selectedIdx === idx) state.selectedIdx = -1;
+        persistIntervals(updated);
+      });
+
+      tdAct.appendChild(playBtn);
+      tdAct.appendChild(delBtn);
+
+      tr.append(tdCls, tdStart, tdEnd, tdDur, tdNote, tdAct);
+      tbody.appendChild(tr);
+    });
+
+    box.innerHTML = "";
+    box.appendChild(table);
+  }
+
+  function playInterval(iv) {
+    if (!iv || !state.currentRec) return;
+    const audio = $("audio-el");
+    const pad = 0.1;
+    const start = Math.max(0, iv.start_s - pad);
+    const stop = Math.min(state.currentRec.duration_s, iv.end_s + pad);
+    state.segmentStopAt = stop;
+    audio.currentTime = start;
+    audio.play().catch(() => {});
+  }
+
+  function startPlayheadLoop() {
+    const audio = $("audio-el");
+    const tick = () => {
+      if (audio.paused || audio.ended) {
+        state.playheadRaf = null;
+        return;
+      }
+      const t = audio.currentTime;
+      updateTimeReadout(t, state.currentRec?.duration_s || audio.duration || 0);
+      updatePlotOverlaysOnly(t);
+
+      if (state.segmentStopAt !== null && t >= state.segmentStopAt) {
+        stopAudio();
+        updatePlotOverlaysOnly(null);
+        return;
+      }
+      state.playheadRaf = requestAnimationFrame(tick);
+    };
+    if (!state.playheadRaf) {
+      state.playheadRaf = requestAnimationFrame(tick);
+    }
+  }
+
+  function setDragMode(mode) {
+    state.dragMode = mode;
+    $("btn-mode-select").classList.toggle("btn-active", mode === "select");
+    $("btn-mode-zoom").classList.toggle("btn-active", mode === "zoom");
+    if (state.plotReady && state.currentRec) {
+      Plotly.relayout($("plot"), { dragmode: mode, selectdirection: "h" });
+    }
+  }
+
+  function navigateRelative(delta) {
+    if (state.recordings.length === 0) return;
+    const idx = state.recordings.findIndex((r) => r.rel_path === state.activePath);
+    const nextIdx = idx === -1 ? 0 : (idx + delta + state.recordings.length) % state.recordings.length;
+    selectRecording(state.recordings[nextIdx].rel_path);
+  }
+
+  function navigateNextUnlabeled() {
+    if (state.recordings.length === 0) return;
+    const idx = state.recordings.findIndex((r) => r.rel_path === state.activePath);
+    for (let step = 1; step <= state.recordings.length; step++) {
+      const cand = state.recordings[(idx + step) % state.recordings.length];
+      if (cand.label_status === "unlabeled") {
+        selectRecording(cand.rel_path);
+        return;
+      }
+    }
+    showToast("All recordings in the current view are already labeled!");
+  }
+
+  function openDeleteModal(paths) {
+    if (!paths || paths.length === 0) return;
+    state.pendingDeletePaths = paths;
+    $("delete-modal-list").innerHTML = paths.map((p) => `<div>• ${escapeHtml(p)}</div>`).join("");
+    $("delete-modal").classList.add("open");
+  }
+
+  function closeDeleteModal() {
+    state.pendingDeletePaths = [];
+    $("delete-modal").classList.remove("open");
+  }
+
+  async function confirmDelete() {
+    const paths = [...state.pendingDeletePaths];
+    closeDeleteModal();
+    if (paths.length === 0) return;
+
+    try {
+      const res = await api("/api/labeler/recordings/delete", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ paths }),
+      });
+      const nDel = (res.deleted || []).length;
+      if (nDel > 0) {
+        showToast(`Permanently deleted ${nDel} recording${nDel === 1 ? "" : "s"}.`);
+      }
+      if ((res.failed || []).length > 0) {
+        showToast(`Failed to delete ${res.failed.length} recording(s).`, true);
+      }
+      for (const p of res.deleted || []) state.checkedPaths.delete(p);
+      await refreshRecordings(true);
+    } catch (err) {
+      showToast(`Delete failed: ${err.message}`, true);
+    }
+  }
+
+  // Event bindings
+  $("f-folder").addEventListener("change", () => refreshRecordings(true));
+  $("f-window").addEventListener("change", () => refreshRecordings(true));
+  $("f-session").addEventListener("change", () => refreshRecordings(true));
+  $("f-status").addEventListener("change", () => refreshRecordings(true));
+  let searchTimer = null;
+  $("f-search").addEventListener("input", () => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => refreshRecordings(true), 200);
+  });
+  $("btn-refresh").addEventListener("click", () => refreshRecordings(true));
+
+  $("chk-select-all").addEventListener("change", (e) => {
+    if (e.target.checked) {
+      state.recordings.forEach((r) => state.checkedPaths.add(r.rel_path));
+    } else {
+      state.checkedPaths.clear();
+    }
+    renderRecordingList();
+  });
+  $("btn-batch-delete").addEventListener("click", () => {
+    openDeleteModal(Array.from(state.checkedPaths));
+  });
+  $("btn-delete-current").addEventListener("click", () => {
+    if (state.activePath) openDeleteModal([state.activePath]);
+  });
+  $("btn-cancel-delete").addEventListener("click", closeDeleteModal);
+  $("btn-confirm-delete").addEventListener("click", confirmDelete);
+  $("delete-modal").addEventListener("click", (e) => {
+    if (e.target === $("delete-modal")) closeDeleteModal();
+  });
+
+  $("btn-prev").addEventListener("click", () => navigateRelative(-1));
+  $("btn-next").addEventListener("click", () => navigateRelative(1));
+  $("btn-next-unlabeled").addEventListener("click", navigateNextUnlabeled);
+
+  $("btn-mode-select").addEventListener("click", () => setDragMode("select"));
+  $("btn-mode-zoom").addEventListener("click", () => setDragMode("zoom"));
+  $("btn-reset-zoom").addEventListener("click", () => {
+    if (state.currentRec) renderPlot(true);
+  });
+
+  ["chk-dyn-accel", "chk-raw-accel", "chk-gyro", "chk-rms"].forEach((id) => {
+    $(id).addEventListener("change", () => renderPlot(false));
+  });
+  $("chk-spec").addEventListener("change", () => {
+    if (!state.currentRec) return;
+    if ($("chk-spec").checked && state.currentRec.spectrogram === null) {
+      selectRecording(state.currentRec.rel_path);
+    } else {
+      renderPlot(false);
+    }
+  });
+
+  $("btn-mark-bg").addEventListener("click", async () => {
+    if (!state.currentRec) return;
+    await persistIntervals([]);
+    showToast("Marked as background-only.");
+    navigateNextUnlabeled();
+  });
+
+  $("btn-reset-labels").addEventListener("click", async () => {
+    if (!state.currentRec) return;
+    try {
+      await api(`/api/labeler/labels?path=${encodeURIComponent(state.currentRec.rel_path)}`, {
+        method: "DELETE",
+      });
+      state.intervals = [];
+      state.selectedIdx = -1;
+      state.warnings = [];
+      state.currentRec.label_status = "unlabeled";
+      state.currentRec.label_summary = "unlabeled";
+      renderHeader();
+      renderIntervalsTable();
+      updatePlotOverlaysOnly();
+      await syncSidebarMetadata();
+      showToast("Reset to unlabeled (labels.csv removed).");
+    } catch (err) {
+      showToast(`Reset failed: ${err.message}`, true);
+    }
+  });
+
+  $("btn-toggle-meta").addEventListener("click", () => {
+    const card = $("meta-card");
+    card.style.display = card.style.display === "none" ? "block" : "none";
+  });
+
+  $("btn-add-interval").addEventListener("click", () => {
+    const s = parseFloat($("add-start").value);
+    const e = parseFloat($("add-end").value);
+    const lbl = $("add-label").value;
+    const note = $("add-note").value.trim();
+    addInterval(s, e, lbl, note);
+  });
+
+  const audioEl = $("audio-el");
+  $("btn-play-pause").addEventListener("click", () => {
+    if (!state.currentRec) return;
+    if (audioEl.paused) {
+      state.segmentStopAt = null;
+      audioEl.play().catch(() => {});
+    } else {
+      stopAudio();
+    }
+  });
+  $("btn-play-selected").addEventListener("click", () => {
+    if (state.selectedIdx >= 0 && state.selectedIdx < state.intervals.length) {
+      playInterval(state.intervals[state.selectedIdx]);
+    }
+  });
+  audioEl.addEventListener("play", () => {
+    $("btn-play-pause").textContent = "⏸ Pause";
+    startPlayheadLoop();
+  });
+  audioEl.addEventListener("pause", () => {
+    $("btn-play-pause").textContent = "▶ Play";
+  });
+  audioEl.addEventListener("ended", () => {
+    stopAudio();
+    updatePlotOverlaysOnly(null);
+  });
+  audioEl.addEventListener("seeked", () => {
+    updateTimeReadout(audioEl.currentTime, state.currentRec?.duration_s || audioEl.duration || 0);
+    if (!audioEl.paused) updatePlotOverlaysOnly(audioEl.currentTime);
+  });
+
+  // Keyboard shortcuts
+  window.addEventListener("keydown", (e) => {
+    const tag = (e.target.tagName || "").toLowerCase();
+    if (tag === "input" || tag === "textarea" || tag === "select") return;
+    if ($("delete-modal").classList.contains("open")) {
+      if (e.key === "Escape") closeDeleteModal();
+      return;
+    }
+
+    if (e.key >= "1" && e.key <= "9") {
+      const idx = parseInt(e.key, 10) - 1;
+      if (idx < state.classes.length) {
+        setActiveClass(state.classes[idx]);
+        e.preventDefault();
+      }
+    } else if (e.code === "Space") {
+      e.preventDefault();
+      $("btn-play-pause").click();
+    } else if (e.key === "s" || e.key === "S") {
+      if (state.selectedIdx >= 0) {
+        e.preventDefault();
+        playInterval(state.intervals[state.selectedIdx]);
+      }
+    } else if (e.key === "z" || e.key === "Z") {
+      e.preventDefault();
+      setDragMode(state.dragMode === "select" ? "zoom" : "select");
+    } else if (e.key === "b" || e.key === "B") {
+      e.preventDefault();
+      $("btn-mark-bg").click();
+    } else if (e.key === "n" || e.key === "N" || e.key === "]") {
+      e.preventDefault();
+      navigateRelative(1);
+    } else if (e.key === "p" || e.key === "P" || e.key === "[") {
+      e.preventDefault();
+      navigateRelative(-1);
+    } else if (e.key === "u" || e.key === "U") {
+      e.preventDefault();
+      navigateNextUnlabeled();
+    } else if ((e.key === "Delete" || e.key === "Backspace") && state.selectedIdx >= 0) {
+      e.preventDefault();
+      const updated = state.intervals.filter((_, i) => i !== state.selectedIdx);
+      state.selectedIdx = -1;
+      persistIntervals(updated);
+    }
+  });
+
+  // Listen for refresh postMessage from parent Gradio tab selection
+  window.addEventListener("message", (ev) => {
+    if (ev.data && ev.data.type === "wad-refresh-labeler") {
+      refreshRecordings(true);
+    }
+  });
+
+  // Initialize
+  (async function init() {
+    try {
+      const cfg = await api("/api/labeler/config");
+      if (cfg.classes && cfg.classes.length > 0) state.classes = cfg.classes;
+      if (cfg.colors) state.colors = cfg.colors;
+      state.activeClass = state.classes[0];
+    } catch {}
+    buildClassControls();
+    await refreshRecordings(false);
+  })();
+})();
+</script>
+</body>
+</html>

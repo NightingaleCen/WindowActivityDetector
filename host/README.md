@@ -14,15 +14,18 @@ uv run python host/app.py
 
 ```text
 host/
-├── app.py            Launcher for the Gradio Studio UI
+├── app.py            Launcher for the Studio UI (Capture + Inspect & Label)
 ├── capture/          Serial binary protocol & thread-safe device recorder
 │   ├── protocol.py
 │   └── device.py
-├── data/             Recording I/O & reusable Plotly visualizations
+├── data/             Recording I/O, labels.csv storage, & Plotly visualizations
 │   ├── io.py
+│   ├── labels.py
 │   └── plotting.py
-└── ui/               Modular Gradio tabs
+└── ui/               Gradio Capture tab & FastAPI/JS Inspect & Label view
     ├── app.py
     ├── capture_tab.py
-    └── inspect_tab.py
+    ├── labeler_api.py
+    └── static/
+        └── labeler.html
 ```

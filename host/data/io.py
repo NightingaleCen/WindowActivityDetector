@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import csv
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import json
 from pathlib import Path
 import shutil
@@ -12,10 +12,12 @@ import wave
 
 import numpy as np
 
+from host.data.labels import LabelInterval, LabelStatus, load_labels
+
 
 @dataclass
 class Recording:
-    """Loaded recording directory containing audio, IMU, chunks, events, and metadata."""
+    """Loaded recording directory containing audio, IMU, chunks, events, labels, and metadata."""
 
     path: Path
     meta: dict[str, Any]
@@ -24,6 +26,8 @@ class Recording:
     imu: dict[str, np.ndarray]  # keys: t, timestamp_us, ax, ay, az, gx, gy, gz
     audio_chunks: dict[str, np.ndarray]  # keys: chunk_idx, t, timestamp_us, num_samples
     events: list[dict[str, Any]]
+    labels: list[LabelInterval] = field(default_factory=list)
+    label_status: LabelStatus = "unlabeled"
 
     @property
     def audio_wav_path(self) -> Path:
@@ -45,6 +49,19 @@ class Recording:
         return np.sqrt(
             self.imu["ax"] ** 2 + self.imu["ay"] ** 2 + self.imu["az"] ** 2
         )
+
+    @property
+    def dynamic_accel_magnitude(self) -> np.ndarray:
+        """Median-baseline-removed 3D dynamic acceleration magnitude in g."""
+        ax = self.imu["ax"]
+        ay = self.imu["ay"]
+        az = self.imu["az"]
+        if len(ax) == 0:
+            return np.empty(0, dtype=np.float32)
+        dax = ax - float(np.median(ax))
+        day = ay - float(np.median(ay))
+        daz = az - float(np.median(az))
+        return np.sqrt(dax ** 2 + day ** 2 + daz ** 2)
 
 
 def save_recording(
@@ -186,6 +203,8 @@ def load_recording(recording_dir: str | Path) -> Recording:
                     }
                 )
 
+    label_status, labels = load_labels(rec_path)
+
     return Recording(
         path=rec_path,
         meta=meta,
@@ -194,6 +213,8 @@ def load_recording(recording_dir: str | Path) -> Recording:
         imu=imu,
         audio_chunks=audio_chunks,
         events=events,
+        labels=labels,
+        label_status=label_status,
     )
 
 
@@ -209,6 +230,35 @@ def list_recordings(root_dir: str | Path = "data/pilot") -> list[Path]:
     if not root.exists():
         return []
     return sorted((p.parent for p in root.rglob("meta.json")), reverse=True)
+
+
+def list_data_folders(data_root: str | Path = "data") -> list[str]:
+    """Return sorted relative subfolder paths under data_root that contain recordings."""
+    root = Path(data_root).resolve()
+    if not root.exists():
+        return []
+    folders: set[str] = set()
+    for meta_file in root.rglob("meta.json"):
+        rec_dir = meta_file.parent.resolve()
+        parent = rec_dir.parent
+        if parent == root:
+            folders.add(".")
+        elif root in parent.parents:
+            folders.add(parent.relative_to(root).as_posix())
+    return sorted(folders)
+
+
+def resolve_recording_path(
+    rel_path: str, *, data_root: str | Path = "data"
+) -> Path:
+    """Safely resolve a recording path relative to data_root and verify meta.json exists."""
+    root = Path(data_root).resolve()
+    candidate = (root / rel_path).resolve()
+    if root not in candidate.parents:
+        raise ValueError(f"Path outside data root: {rel_path}")
+    if not (candidate / "meta.json").exists():
+        raise FileNotFoundError(f"Recording not found: {rel_path}")
+    return candidate
 
 
 def delete_recording(recording_dir: str | Path, *, allowed_root: str | Path = "data") -> bool:

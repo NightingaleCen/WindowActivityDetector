@@ -12,6 +12,7 @@ from plotly.subplots import make_subplots
 from scipy import signal
 
 from host.data.io import Recording
+from host.data.labels import LABEL_COLORS
 
 
 def _downsample_audio_envelope(
@@ -204,6 +205,32 @@ def build_recording_figure(
             text=marker,
             showarrow=False,
             font=dict(size=10, color="#b91c1c"),
+        )
+
+    for iv in rec.labels:
+        style = LABEL_COLORS.get(
+            iv.label,
+            {"line": "#64748b", "fill": "rgba(100, 116, 139, 0.2)"},
+        )
+        for r in range(1, rows + 1):
+            fig.add_vrect(
+                x0=iv.start_s,
+                x1=iv.end_s,
+                fillcolor=style["fill"],
+                line_width=1.2,
+                line_color=style["line"],
+                layer="above",
+                row=r,
+                col=1,
+            )
+        fig.add_annotation(
+            x=(iv.start_s + iv.end_s) / 2.0,
+            y=1.01,
+            xref="x",
+            yref="paper",
+            text=iv.label,
+            showarrow=False,
+            font=dict(size=10, color=style["line"]),
         )
 
     desc = rec.meta.get("description") or rec.meta.get("label") or rec.path.name

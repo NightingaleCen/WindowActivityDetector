@@ -1,16 +1,20 @@
-"""Main Gradio application wiring Capture and Inspect tabs."""
+"""Main application wiring the Gradio Capture tab and interactive Inspect & Label tab."""
 
 from __future__ import annotations
 
 import argparse
 import atexit
 from pathlib import Path
+import threading
+import webbrowser
 
+from fastapi import FastAPI
 import gradio as gr
+import uvicorn
 
 from host.capture.device import RecorderManager
 from host.ui.capture_tab import build_capture_tab
-from host.ui.inspect_tab import build_inspect_tab
+from host.ui.labeler_api import create_labeler_router
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 
@@ -134,6 +138,15 @@ CUSTOM_CSS = """
     opacity: 0;
     transition: opacity 0.12s ease;
 }
+#wad-labeler-iframe {
+    width: 100%;
+    height: calc(100vh - 145px);
+    min-height: 760px;
+    border: 1px solid rgba(148, 163, 184, 0.28);
+    border-radius: 8px;
+    background: #f8fafc;
+    display: block;
+}
 """
 
 TOOLTIP_JS = """
@@ -222,6 +235,16 @@ HELP_MD = """
 """
 
 
+REFRESH_LABELER_JS = """
+() => {
+    const frame = document.getElementById("wad-labeler-iframe");
+    if (frame && frame.contentWindow) {
+        frame.contentWindow.postMessage({ type: "wad-refresh-labeler" }, "*");
+    }
+}
+"""
+
+
 def create_app(manager: RecorderManager) -> gr.Blocks:
     """Construct the Gradio Blocks app."""
     with gr.Blocks(title="Window Activity Detector", fill_width=True) as demo:
@@ -234,16 +257,47 @@ def create_app(manager: RecorderManager) -> gr.Blocks:
             with gr.Tab("Capture"):
                 build_capture_tab(manager)
 
-            with gr.Tab("Inspect") as inspect_tab:
-                inspect_refs = build_inspect_tab()
+            with gr.Tab("Inspect & Label") as label_tab:
+                gr.HTML(
+                    '<iframe id="wad-labeler-iframe" src="/labeler" '
+                    'title="Inspect &amp; Label"></iframe>'
+                )
 
-            inspect_tab.select(
-                inspect_refs.on_refresh,
-                inputs=inspect_refs.filter_inputs,
-                outputs=inspect_refs.filter_outputs,
-            )
+            label_tab.select(fn=None, js=REFRESH_LABELER_JS)
 
     return demo
+
+
+def build_server_app(
+    manager: RecorderManager,
+    *,
+    data_root: Path,
+    host: str = "127.0.0.1",
+    port: int = 7860,
+) -> FastAPI:
+    """Create the combined FastAPI app serving both /labeler and the Gradio UI."""
+    fastapi_app = FastAPI(title="Window Activity Detector")
+    fastapi_app.include_router(create_labeler_router(data_root))
+
+    demo = create_app(manager)
+    theme = gr.themes.Base(
+        primary_hue="blue",
+        secondary_hue="slate",
+        neutral_hue="slate",
+    )
+
+    gr.mount_gradio_app(
+        fastapi_app,
+        demo,
+        path="/",
+        server_name=host,
+        server_port=port,
+        allowed_paths=[str(data_root)],
+        theme=theme,
+        css=CUSTOM_CSS,
+        js=TOOLTIP_JS,
+    )
+    return fastapi_app
 
 
 def main() -> int:
@@ -263,20 +317,21 @@ def main() -> int:
     manager = RecorderManager()
     atexit.register(manager.disconnect)
 
-    demo = create_app(manager)
-    theme = gr.themes.Base(
-        primary_hue="blue",
-        secondary_hue="slate",
-        neutral_hue="slate",
+    fastapi_app = build_server_app(
+        manager,
+        data_root=data_root,
+        host=args.host,
+        port=args.port,
     )
 
-    demo.launch(
-        server_name=args.host,
-        server_port=args.port,
-        inbrowser=not args.no_browser,
-        allowed_paths=[str(data_root)],
-        theme=theme,
-        css=CUSTOM_CSS,
-        js=TOOLTIP_JS,
-    )
+    url = f"http://{args.host}:{args.port}"
+    print(f"Window Activity Detector UI: {url}")
+    print(f"Direct Inspect & Label page: {url}/labeler")
+
+    if not args.no_browser:
+        timer = threading.Timer(1.0, webbrowser.open, args=[url])
+        timer.daemon = True
+        timer.start()
+
+    uvicorn.run(fastapi_app, host=args.host, port=args.port, log_level="warning")
     return 0
