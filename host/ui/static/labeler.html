@@ -50,7 +50,7 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 8px;
-    padding: 10px 14px;
+    padding: 9px 14px;
     background: var(--surface);
     border-bottom: 1px solid var(--border);
     flex-shrink: 0;
@@ -82,7 +82,7 @@
     border-color: var(--accent);
     box-shadow: 0 0 0 2px var(--accent-soft);
   }
-  .search-input { width: 170px; }
+  .search-input { width: 165px; }
 
   .btn {
     display: inline-flex;
@@ -152,9 +152,9 @@
 
   /* Left sidebar: recording list */
   .sidebar {
-    width: 320px;
-    min-width: 260px;
-    max-width: 420px;
+    width: 310px;
+    min-width: 250px;
+    max-width: 400px;
     display: flex;
     flex-direction: column;
     background: var(--surface);
@@ -311,12 +311,12 @@
     gap: 6px;
   }
 
-  /* Labeling toolbar */
+  /* Unified labeling & view toolbar */
   .toolbar {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 10px;
+    gap: 9px;
   }
   .toolbar-section {
     display: flex;
@@ -386,18 +386,14 @@
     font-family: var(--mono);
     font-size: 12px;
     color: var(--text-muted);
-    min-width: 105px;
+    min-width: 110px;
     text-align: right;
   }
 
-  /* Plot container */
+  /* Plot + lightweight HTML overlay */
   .plot-card {
     padding: 6px 8px;
     position: relative;
-  }
-  #plot {
-    width: 100%;
-    min-height: 460px;
   }
   .plot-hint {
     font-size: 11.5px;
@@ -407,6 +403,166 @@
     justify-content: space-between;
     flex-wrap: wrap;
     gap: 6px;
+  }
+  .plot-stage {
+    position: relative;
+    width: 100%;
+    user-select: none;
+  }
+  #plot {
+    width: 100%;
+    min-height: 450px;
+  }
+
+  /* Overlay positioned to match Plotly's exact inner plot area */
+  #plot-overlay {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 0;
+    height: 0;
+    overflow: hidden;
+    z-index: 20;
+    pointer-events: none;
+  }
+  #plot-overlay.mode-select {
+    pointer-events: auto;
+    cursor: crosshair;
+  }
+
+  .ov-box {
+    position: absolute;
+    top: 0;
+    height: 100%;
+    border-left: 1.5px solid #64748b;
+    border-right: 1.5px solid #64748b;
+    pointer-events: none;
+    box-sizing: border-box;
+  }
+  .ov-box.selected {
+    border-left-width: 2.5px;
+    border-right-width: 2.5px;
+    box-shadow: inset 0 0 0 1px rgba(15, 23, 42, 0.14);
+  }
+
+  /* Top clickable label tag on each interval box */
+  .ov-tag {
+    position: absolute;
+    top: 3px;
+    left: 50%;
+    transform: translateX(-50%);
+    padding: 1px 6px;
+    border-radius: 4px;
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 1.3;
+    white-space: nowrap;
+    background: rgba(255, 255, 255, 0.92);
+    border: 1px solid currentColor;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+    pointer-events: auto;
+    cursor: pointer;
+    z-index: 3;
+  }
+  .ov-box.selected .ov-tag {
+    box-shadow: 0 0 0 2px rgba(15, 23, 42, 0.15);
+  }
+
+  /* Left & right drag-to-resize edge handles */
+  .ov-handle {
+    position: absolute;
+    top: 0;
+    height: 100%;
+    width: 10px;
+    pointer-events: auto;
+    cursor: ew-resize;
+    z-index: 4;
+  }
+  .ov-handle-l { left: -5px; }
+  .ov-handle-r { right: -5px; }
+  .ov-handle::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    width: 3px;
+    height: 26px;
+    border-radius: 2px;
+    background: currentColor;
+    opacity: 0;
+    transition: opacity 0.1s;
+  }
+  .ov-handle:hover::after,
+  .ov-box.selected .ov-handle::after,
+  .ov-box.resizing .ov-handle::after {
+    opacity: 0.85;
+  }
+
+  /* Live drag-creation preview band */
+  #ov-draft {
+    position: absolute;
+    top: 0;
+    height: 100%;
+    display: none;
+    pointer-events: none;
+    border-left: 2px dashed var(--accent);
+    border-right: 2px dashed var(--accent);
+    background: rgba(37, 99, 235, 0.16);
+    z-index: 5;
+  }
+  #ov-draft-label {
+    position: absolute;
+    top: 6px;
+    left: 50%;
+    transform: translateX(-50%);
+    padding: 2px 7px;
+    border-radius: 4px;
+    background: #0f172a;
+    color: #fff;
+    font-family: var(--mono);
+    font-size: 11px;
+    white-space: nowrap;
+  }
+
+  /* Lightweight 60fps audio playhead */
+  #ov-playhead {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 2px;
+    height: 100%;
+    background: #dc2626;
+    pointer-events: none;
+    display: none;
+    z-index: 6;
+    will-change: transform;
+  }
+
+  /* Lightweight cursor crosshair + timestamp readout */
+  #ov-cursor {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 1px;
+    height: 100%;
+    background: rgba(15, 23, 42, 0.28);
+    pointer-events: none;
+    display: none;
+    z-index: 2;
+    will-change: transform;
+  }
+  #ov-cursor-time {
+    position: absolute;
+    bottom: 4px;
+    left: 4px;
+    padding: 1px 5px;
+    border-radius: 3px;
+    background: rgba(15, 23, 42, 0.82);
+    color: #f8fafc;
+    font-family: var(--mono);
+    font-size: 10.5px;
+    white-space: nowrap;
   }
 
   /* Intervals table */
@@ -452,7 +608,7 @@
   .iv-row { cursor: pointer; }
   .iv-row:hover { background: var(--surface-2); }
   .iv-row.selected { background: var(--accent-soft); }
-  .iv-num { width: 88px; font-family: var(--mono); }
+  .iv-num { width: 90px; font-family: var(--mono); }
   .iv-note { width: 100%; min-width: 120px; }
   .iv-dur { font-family: var(--mono); color: var(--text-muted); white-space: nowrap; }
 
@@ -624,18 +780,21 @@
           </div>
         </div>
 
-        <!-- Labeling & View Toolbar -->
+        <!-- Unified Labeling & Navigation Toolbar -->
         <div class="card toolbar">
           <div class="toolbar-section" id="class-picker"></div>
           <div class="toolbar-sep"></div>
           <div class="toolbar-section">
-            <button class="btn btn-sm btn-active" id="btn-mode-select" title="Drag horizontally on plot to select interval (Z)">Drag: Select</button>
-            <button class="btn btn-sm" id="btn-mode-zoom" title="Drag on plot to zoom (Z)">Drag: Zoom</button>
-            <button class="btn btn-sm" id="btn-reset-zoom">Reset Zoom</button>
+            <button class="btn btn-sm btn-active" id="btn-mode-select" title="Drag across chart to label an interval (Z)">Select</button>
+            <button class="btn btn-sm" id="btn-mode-zoom" title="Drag across chart to zoom in (Z)">Zoom</button>
+            <button class="btn btn-sm" id="btn-mode-pan" title="Drag across chart to pan timeline (H)">Pan</button>
+            <button class="btn btn-sm" id="btn-zoom-in" title="Zoom in around center (+)">+</button>
+            <button class="btn btn-sm" id="btn-zoom-out" title="Zoom out (-)">−</button>
+            <button class="btn btn-sm" id="btn-reset-zoom" title="Reset timeline zoom (0)">Reset</button>
           </div>
           <div class="toolbar-sep"></div>
           <label class="toggle-chip" title="Immediately add &amp; save interval when dragging on chart">
-            <input type="checkbox" id="chk-auto-add" checked /> Auto-add on drag
+            <input type="checkbox" id="chk-auto-add" checked /> Auto-add
           </label>
           <div class="toolbar-sep"></div>
           <div class="toolbar-section">
@@ -655,13 +814,21 @@
           <span class="time-readout" id="time-readout">0.00 / 0.00 s</span>
         </div>
 
-        <!-- Synchronized Signal Plot -->
+        <!-- Synchronized Signal Plot + Zero-Lag HTML Overlay -->
         <div class="card plot-card">
           <div class="plot-hint">
-            <span>Tip: Drag horizontally across any channel to mark an event interval. Unlabeled time defaults to <strong>background</strong>.</span>
-            <span>Shortcuts: <code>1–4</code> class · <code>Space</code> play · <code>S</code> play interval · <code>Z</code> select/zoom · <code>B</code> bg-only · <code>N/P/U</code> nav</span>
+            <span>Tip: Drag horizontally to label · Drag left/right edges of any box to resize · Double-click box tag to play · Unlabeled = <strong>background</strong></span>
+            <span>Keys: <code>1–4</code> class · <code>Space</code> play · <code>S</code> interval · <code>Z</code> select/zoom · <code>H</code> pan · <code>+/-/0</code> zoom · <code>B</code> bg-only · <code>N/P/U</code> nav</span>
           </div>
-          <div id="plot"></div>
+          <div class="plot-stage" id="plot-stage">
+            <div id="plot"></div>
+            <div id="plot-overlay" class="mode-select">
+              <div id="ov-boxes"></div>
+              <div id="ov-draft"><div id="ov-draft-label"></div></div>
+              <div id="ov-cursor"><div id="ov-cursor-time">0.00 s</div></div>
+              <div id="ov-playhead"></div>
+            </div>
+          </div>
         </div>
 
         <!-- Intervals Editor -->
@@ -713,13 +880,15 @@
 
 <script>
 (() => {
+  const MIN_INTERVAL_S = 0.03;
+
   const state = {
     classes: ["open", "close", "knock", "ignore"],
     colors: {
-      open:   { line: "#10b981", fill: "rgba(16, 185, 129, 0.22)", badge_bg: "rgba(16, 185, 129, 0.16)", badge_text: "#059669" },
-      close:  { line: "#3b82f6", fill: "rgba(59, 130, 246, 0.22)", badge_bg: "rgba(59, 130, 246, 0.16)", badge_text: "#2563eb" },
-      knock:  { line: "#f97316", fill: "rgba(249, 115, 22, 0.24)", badge_bg: "rgba(249, 115, 22, 0.16)", badge_text: "#ea580c" },
-      ignore: { line: "#64748b", fill: "rgba(100, 116, 139, 0.24)", badge_bg: "rgba(100, 116, 139, 0.16)", badge_text: "#475569" },
+      open:   { line: "#10b981", fill: "rgba(16, 185, 129, 0.20)", badge_bg: "rgba(16, 185, 129, 0.16)", badge_text: "#059669" },
+      close:  { line: "#3b82f6", fill: "rgba(59, 130, 246, 0.20)", badge_bg: "rgba(59, 130, 246, 0.16)", badge_text: "#2563eb" },
+      knock:  { line: "#f97316", fill: "rgba(249, 115, 22, 0.22)", badge_bg: "rgba(249, 115, 22, 0.16)", badge_text: "#ea580c" },
+      ignore: { line: "#64748b", fill: "rgba(100, 116, 139, 0.22)", badge_bg: "rgba(100, 116, 139, 0.16)", badge_text: "#475569" },
     },
     recordings: [],
     checkedPaths: new Set(),
@@ -728,18 +897,24 @@
     intervals: [],
     selectedIdx: -1,
     activeClass: "open",
-    dragMode: "select", // "select" | "zoom"
+    toolMode: "select", // "select" | "zoom" | "pan"
     pendingDeletePaths: [],
     segmentStopAt: null,
     playheadRaf: null,
     plotReady: false,
     warnings: [],
-    saving: false,
+
+    // Request cancellation & serialized save queue
+    loadAbort: null,
+    isSaving: false,
+    queuedSave: null,
+
+    // Active pointer interaction in overlay
+    drag: null, // { type: "create" | "resize-l" | "resize-r", idx?, startT, curT, origStart?, origEnd? }
   };
 
   const $ = (id) => document.getElementById(id);
 
-  // Show Full Page link when embedded inside Gradio iframe
   if (window.self !== window.top) {
     $("btn-fullscreen").style.display = "inline-flex";
   }
@@ -765,6 +940,27 @@
     }
     return res.json();
   }
+
+  function escapeHtml(s) {
+    return String(s || "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function round3(v) {
+    return Math.round(v * 1000) / 1000;
+  }
+
+  function clampTime(t) {
+    const dur = state.currentRec ? state.currentRec.duration_s : 0;
+    return round3(Math.max(0, Math.min(dur, t)));
+  }
+
+  /* ------------------------------------------------------------------
+   * Class Controls & Top Stats
+   * ------------------------------------------------------------------ */
 
   function buildClassControls() {
     const picker = $("class-picker");
@@ -816,6 +1012,25 @@
     sel.value = values.includes(currentVal) ? currentVal : "All";
   }
 
+  function computeLocalStats() {
+    let labeled = 0;
+    let background_only = 0;
+    let unlabeled = 0;
+    const class_counts = {};
+    for (const cls of state.classes) class_counts[cls] = 0;
+
+    for (const r of state.recordings) {
+      if (r.label_status === "labeled") labeled++;
+      else if (r.label_status === "background_only") background_only++;
+      else unlabeled++;
+      const counts = r.label_counts || {};
+      for (const [k, v] of Object.entries(counts)) {
+        class_counts[k] = (class_counts[k] || 0) + v;
+      }
+    }
+    return { total: state.recordings.length, labeled, background_only, unlabeled, class_counts };
+  }
+
   function renderStats(stats) {
     const reviewed = stats.labeled + stats.background_only;
     const parts = [
@@ -844,20 +1059,16 @@
     return `<span class="badge badge-unlabeled">unlabeled</span>`;
   }
 
-  function escapeHtml(s) {
-    return String(s || "")
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;");
-  }
+  /* ------------------------------------------------------------------
+   * Sidebar Recording List
+   * ------------------------------------------------------------------ */
 
   function renderRecordingList() {
     const listEl = $("rec-list");
     const folderFilter = $("f-folder").value;
+    const prevScroll = listEl.scrollTop;
     listEl.innerHTML = "";
 
-    // Keep checkedPaths only for visible items
     const visibleSet = new Set(state.recordings.map((r) => r.rel_path));
     for (const p of Array.from(state.checkedPaths)) {
       if (!visibleSet.has(p)) state.checkedPaths.delete(p);
@@ -871,9 +1082,11 @@
       return;
     }
 
+    const frag = document.createDocumentFragment();
     for (const rec of state.recordings) {
       const div = document.createElement("div");
       div.className = "rec-item" + (rec.rel_path === state.activePath ? " active" : "");
+      div.dataset.path = rec.rel_path;
 
       const chk = document.createElement("input");
       chk.type = "checkbox";
@@ -891,9 +1104,7 @@
       const folderTag = folderFilter === "All" && rec.folder !== "."
         ? `<span class="badge badge-folder">${escapeHtml(rec.folder)}</span>`
         : "";
-      const integTag = rec.integrity_ok
-        ? ""
-        : `<span class="badge badge-warn">WARN</span>`;
+      const integTag = rec.integrity_ok ? "" : `<span class="badge badge-warn">WARN</span>`;
 
       body.innerHTML = `
         <div class="rec-top">
@@ -903,7 +1114,7 @@
         <div class="rec-sub" title="${escapeHtml(rec.recording_id)}">${escapeHtml(rec.window_id)}/${escapeHtml(rec.session_id)} · ${escapeHtml(rec.recording_id)}</div>
         <div class="rec-tags">
           ${folderTag}
-          ${statusBadgeHtml(rec.label_status, rec.label_summary)}
+          <span class="rec-status-slot">${statusBadgeHtml(rec.label_status, rec.label_summary)}</span>
           ${integTag}
         </div>
       `;
@@ -911,8 +1122,26 @@
       div.appendChild(chk);
       div.appendChild(body);
       div.addEventListener("click", () => selectRecording(rec.rel_path));
-      listEl.appendChild(div);
+      frag.appendChild(div);
     }
+    listEl.appendChild(frag);
+    listEl.scrollTop = prevScroll;
+  }
+
+  function patchSidebarItem(relPath, status, summary, counts) {
+    const item = state.recordings.find((r) => r.rel_path === relPath);
+    if (item) {
+      item.label_status = status;
+      item.label_summary = summary;
+      item.label_counts = counts || {};
+      item.label_count = Object.values(item.label_counts).reduce((a, b) => a + b, 0);
+    }
+    const rowEl = $("rec-list").querySelector(`.rec-item[data-path="${CSS.escape(relPath)}"]`);
+    if (rowEl) {
+      const slot = rowEl.querySelector(".rec-status-slot");
+      if (slot) slot.innerHTML = statusBadgeHtml(status, summary);
+    }
+    renderStats(computeLocalStats());
   }
 
   function updateBatchDeleteUI() {
@@ -960,20 +1189,37 @@
     }
   }
 
+  /* ------------------------------------------------------------------
+   * Loading a Recording (with AbortController to prevent race conditions)
+   * ------------------------------------------------------------------ */
+
   async function selectRecording(relPath) {
     stopAudio();
+    if (state.loadAbort) {
+      state.loadAbort.abort();
+    }
+    const controller = new AbortController();
+    state.loadAbort = controller;
+
     state.activePath = relPath;
     state.selectedIdx = -1;
     state.warnings = [];
-    renderRecordingList();
+
+    // Highlight active item in sidebar without rebuilding DOM
+    $("rec-list").querySelectorAll(".rec-item").forEach((el) => {
+      el.classList.toggle("active", el.dataset.path === relPath);
+    });
 
     try {
       const includeSpec = $("chk-spec").checked;
       const rec = await api(
-        `/api/labeler/recording?path=${encodeURIComponent(relPath)}&include_spectrogram=${includeSpec}`
+        `/api/labeler/recording?path=${encodeURIComponent(relPath)}&include_spectrogram=${includeSpec}`,
+        { signal: controller.signal }
       );
+      if (controller.signal.aborted) return;
+
       state.currentRec = rec;
-      state.intervals = rec.labels || [];
+      state.intervals = (rec.labels || []).map((iv) => ({ ...iv }));
 
       $("empty-stage").style.display = "none";
       $("active-stage").style.display = "flex";
@@ -987,7 +1233,9 @@
       $("add-start").value = "";
       $("add-end").value = "";
       $("add-note").value = "";
+      $("save-indicator").textContent = "Saved";
     } catch (err) {
+      if (err.name === "AbortError") return;
       showToast(`Failed to load recording: ${err.message}`, true);
     }
   }
@@ -1012,87 +1260,110 @@
       `${rec.duration_s.toFixed(2)} s · Audio ${Math.round(counts.effective_audio_hz || 0)} Hz · IMU ${(counts.effective_imu_hz || 0).toFixed(1)} Hz`;
   }
 
-  function setupAudio(rec) {
-    const audio = $("audio-el");
-    audio.src = rec.audio_url;
-    audio.load();
-    updateTimeReadout(0, rec.duration_s);
-    $("btn-play-pause").textContent = "▶ Play";
+  /* ------------------------------------------------------------------
+   * Plotly Signal Rendering (Static Traces Only — Zero Shapes/Annotations)
+   * ------------------------------------------------------------------ */
+
+  function getPlotGeom() {
+    const plotEl = $("plot");
+    const fl = plotEl && plotEl._fullLayout;
+    if (!fl || !fl._size || !fl.xaxis || typeof fl.xaxis.d2p !== "function") return null;
+    return {
+      l: fl._size.l,
+      t: fl._size.t,
+      w: fl._size.w,
+      h: fl._size.h,
+      xaxis: fl.xaxis,
+    };
   }
 
-  function updateTimeReadout(cur, dur) {
-    $("time-readout").textContent = `${cur.toFixed(2)} / ${(dur || 0).toFixed(2)} s`;
-  }
-
-  function stopAudio() {
-    const audio = $("audio-el");
-    audio.pause();
-    state.segmentStopAt = null;
-    if (state.playheadRaf) {
-      cancelAnimationFrame(state.playheadRaf);
-      state.playheadRaf = null;
+  function syncOverlayBounds() {
+    const g = getPlotGeom();
+    const ov = $("plot-overlay");
+    if (!g) {
+      ov.style.width = "0px";
+      ov.style.height = "0px";
+      return null;
     }
-    $("btn-play-pause").textContent = "▶ Play";
+    ov.style.left = `${g.l}px`;
+    ov.style.top = `${g.t}px`;
+    ov.style.width = `${g.w}px`;
+    ov.style.height = `${g.h}px`;
+    return g;
   }
 
-  function buildPlotShapes(playheadTime = null) {
-    const shapes = [];
+  function renderOverlayBoxes() {
+    const g = syncOverlayBounds();
+    const container = $("ov-boxes");
+    container.innerHTML = "";
+    if (!g || !state.currentRec) return;
+
+    const frag = document.createDocumentFragment();
     state.intervals.forEach((iv, idx) => {
+      const x0 = g.xaxis.d2p(iv.start_s);
+      const x1 = g.xaxis.d2p(iv.end_s);
+      const left = Math.min(x0, x1);
+      const width = Math.max(2, Math.abs(x1 - x0));
+
+      // Skip boxes completely outside current zoomed viewport
+      if (left + width < -4 || left > g.w + 4) return;
+
       const col = state.colors[iv.label] || { line: "#64748b", fill: "rgba(100,116,139,0.2)" };
       const isSel = idx === state.selectedIdx;
-      shapes.push({
-        type: "rect",
-        xref: "x",
-        yref: "paper",
-        x0: iv.start_s,
-        x1: iv.end_s,
-        y0: 0,
-        y1: 1,
-        fillcolor: col.fill,
-        line: {
-          color: col.line,
-          width: isSel ? 2.6 : 1.3,
-        },
-        layer: "above",
-      });
-    });
 
-    if (playheadTime !== null && playheadTime >= 0) {
-      shapes.push({
-        type: "line",
-        xref: "x",
-        yref: "paper",
-        x0: playheadTime,
-        x1: playheadTime,
-        y0: 0,
-        y1: 1,
-        line: { color: "#dc2626", width: 1.8 },
-        layer: "above",
+      const box = document.createElement("div");
+      box.className = "ov-box" + (isSel ? " selected" : "");
+      box.dataset.idx = String(idx);
+      box.style.left = `${left}px`;
+      box.style.width = `${width}px`;
+      box.style.background = col.fill;
+      box.style.borderColor = col.line;
+      box.style.color = col.line;
+
+      const tag = document.createElement("div");
+      tag.className = "ov-tag";
+      tag.textContent = iv.label;
+      tag.title = `${iv.label}: ${iv.start_s.toFixed(2)}–${iv.end_s.toFixed(2)}s (click to select, double-click to play)`;
+      tag.addEventListener("pointerdown", (e) => {
+        e.stopPropagation();
+        selectInterval(idx);
       });
-    }
-    return shapes;
+      tag.addEventListener("dblclick", (e) => {
+        e.stopPropagation();
+        selectInterval(idx);
+        playInterval(state.intervals[idx]);
+      });
+
+      const handleL = document.createElement("div");
+      handleL.className = "ov-handle ov-handle-l";
+      handleL.title = "Drag to adjust start time";
+      handleL.addEventListener("pointerdown", (e) => startResizeDrag(e, idx, "resize-l"));
+
+      const handleR = document.createElement("div");
+      handleR.className = "ov-handle ov-handle-r";
+      handleR.title = "Drag to adjust end time";
+      handleR.addEventListener("pointerdown", (e) => startResizeDrag(e, idx, "resize-r"));
+
+      box.append(tag, handleL, handleR);
+      frag.appendChild(box);
+    });
+    container.appendChild(frag);
   }
 
-  function buildPlotAnnotations() {
-    const anns = [];
-    state.intervals.forEach((iv, idx) => {
-      const col = state.colors[iv.label] || { line: "#64748b" };
-      const isSel = idx === state.selectedIdx;
-      anns.push({
-        x: (iv.start_s + iv.end_s) / 2,
-        y: 1.015,
-        xref: "x",
-        yref: "paper",
-        text: isSel ? `<b>${iv.label}</b>` : iv.label,
-        showarrow: false,
-        font: { size: 11, color: col.line },
-        bgcolor: "rgba(255,255,255,0.88)",
-        bordercolor: isSel ? col.line : "rgba(0,0,0,0)",
-        borderwidth: isSel ? 1 : 0,
-        borderpad: 2,
-      });
-    });
-    return anns;
+  function updatePlayheadPosition(timeS) {
+    const ph = $("ov-playhead");
+    const g = getPlotGeom();
+    if (timeS === null || !g) {
+      ph.style.display = "none";
+      return;
+    }
+    const px = g.xaxis.d2p(timeS);
+    if (px < -2 || px > g.w + 2) {
+      ph.style.display = "none";
+      return;
+    }
+    ph.style.display = "block";
+    ph.style.transform = `translateX(${px}px)`;
   }
 
   function renderPlot(resetZoom = false) {
@@ -1117,7 +1388,6 @@
     const weights = panels.map((p) => (p === "spec" ? 1.25 : 1.0));
     const wSum = weights.reduce((a, b) => a + b, 0);
 
-    // Compute domains top-to-bottom
     const domains = [];
     let top = 1.0;
     for (let i = 0; i < nPanels; i++) {
@@ -1127,19 +1397,26 @@
       top = bottom - gap;
     }
 
+    // Preserve current x-range when toggling channels without resetZoom
+    let preserveRange = null;
+    if (!resetZoom) {
+      const g = getPlotGeom();
+      if (g && Array.isArray(g.xaxis.range)) {
+        preserveRange = [...g.xaxis.range];
+      }
+    }
+
     const traces = [];
+    const plotlyDragMode = state.toolMode === "pan" ? "pan" : "zoom";
     const layout = {
       template: "plotly_white",
       height: Math.max(440, nPanels * 165),
-      margin: { l: 56, r: 18, t: 30, b: 38 },
-      hovermode: "x unified",
-      dragmode: state.dragMode,
-      selectdirection: "h",
+      margin: { l: 56, r: 18, t: 24, b: 38 },
+      hovermode: false, // Eliminates 65k-cell hover lag; handled by 0.01ms HTML crosshair
+      dragmode: plotlyDragMode,
       uirevision: resetZoom ? `${rec.rel_path}_${Date.now()}` : rec.rel_path,
       showlegend: true,
-      legend: { orientation: "h", x: 1, xanchor: "right", y: 1.06, font: { size: 11 } },
-      shapes: buildPlotShapes(),
-      annotations: buildPlotAnnotations(),
+      legend: { orientation: "h", x: 1, xanchor: "right", y: 1.05, font: { size: 11 } },
     };
 
     const imu = rec.imu;
@@ -1158,13 +1435,14 @@
         matches: axisNum === 1 ? undefined : "x",
         showticklabels: isBottom,
         title: isBottom ? { text: "Time (s)", font: { size: 12 } } : undefined,
-        range: [0, rec.duration_s],
+        range: preserveRange || [0, rec.duration_s],
         zeroline: false,
       };
       layout[yKey] = {
         domain: domains[idx],
         anchor: xRef,
         zeroline: false,
+        fixedrange: panel === "spec",
       };
 
       if (panel === "accel") {
@@ -1221,7 +1499,6 @@
           name: "spectrogram",
           xaxis: xRef,
           yaxis: yRef,
-          hovertemplate: "t=%{x:.2f}s<br>f=%{y:.2f}kHz<br>%{z:.1f} dB<extra></extra>",
         });
       }
     });
@@ -1229,82 +1506,303 @@
     const plotEl = $("plot");
     Plotly.react(plotEl, traces, layout, {
       responsive: true,
-      displaylogo: false,
-      modeBarButtonsToRemove: ["lasso2d", "autoScale2d"],
+      displayModeBar: false, // Single unified toolbar — zero conflicts
+      doubleClick: "reset",
+    }).then(() => {
+      renderOverlayBoxes();
+      const audio = $("audio-el");
+      if (!audio.paused) updatePlayheadPosition(audio.currentTime);
     });
 
     if (!state.plotReady) {
       state.plotReady = true;
-      plotEl.on("plotly_selected", onPlotSelected);
-      plotEl.on("plotly_click", onPlotClick);
+      plotEl.on("plotly_relayout", () => {
+        renderOverlayBoxes();
+        const audio = $("audio-el");
+        if (!audio.paused) updatePlayheadPosition(audio.currentTime);
+      });
+      plotEl.on("plotly_relayouting", () => {
+        renderOverlayBoxes();
+      });
+      plotEl.on("plotly_afterplot", () => {
+        renderOverlayBoxes();
+      });
+      if (typeof ResizeObserver !== "undefined") {
+        const ro = new ResizeObserver(() => {
+          if (state.currentRec) {
+            Plotly.Plots.resize(plotEl);
+            renderOverlayBoxes();
+          }
+        });
+        ro.observe($("plot-stage"));
+      }
     }
   }
 
-  function updatePlotOverlaysOnly(playheadTime = null) {
+  /* ------------------------------------------------------------------
+   * Unified Tool Mode & Fast X-Axis Zoom Controls
+   * ------------------------------------------------------------------ */
+
+  function setToolMode(mode) {
+    state.toolMode = mode;
+    $("btn-mode-select").classList.toggle("btn-active", mode === "select");
+    $("btn-mode-zoom").classList.toggle("btn-active", mode === "zoom");
+    $("btn-mode-pan").classList.toggle("btn-active", mode === "pan");
+
+    const ov = $("plot-overlay");
+    ov.classList.toggle("mode-select", mode === "select");
+
+    if (state.plotReady && state.currentRec && mode !== "select") {
+      Plotly.relayout($("plot"), { dragmode: mode === "pan" ? "pan" : "zoom" });
+    }
+  }
+
+  function zoomTimeline(factor) {
+    const g = getPlotGeom();
+    if (!g || !state.currentRec) return;
+    const dur = state.currentRec.duration_s;
+    const [r0, r1] = g.xaxis.range;
+    const center = (r0 + r1) / 2;
+    const half = Math.max(0.1, ((r1 - r0) * factor) / 2);
+    let n0 = Math.max(0, center - half);
+    let n1 = Math.min(dur, center + half);
+    if (n1 - n0 < 0.2) {
+      n0 = Math.max(0, center - 0.1);
+      n1 = Math.min(dur, center + 0.1);
+    }
+    Plotly.relayout($("plot"), { "xaxis.range": [n0, n1] });
+  }
+
+  function resetTimelineZoom() {
     if (!state.plotReady || !state.currentRec) return;
-    Plotly.relayout($("plot"), {
-      shapes: buildPlotShapes(playheadTime),
-      annotations: buildPlotAnnotations(),
+    const plotEl = $("plot");
+    const fl = plotEl._fullLayout || {};
+    const update = { "xaxis.range": [0, state.currentRec.duration_s] };
+    for (const k of Object.keys(fl)) {
+      if (k.startsWith("yaxis") && !fl[k].fixedrange) {
+        update[`${k}.autorange`] = true;
+      }
+    }
+    Plotly.relayout(plotEl, update);
+  }
+
+  /* ------------------------------------------------------------------
+   * Overlay Pointer Interactions: Drag-to-Create, Drag-to-Resize, Crosshair
+   * ------------------------------------------------------------------ */
+
+  function clientXToTime(clientX) {
+    const g = getPlotGeom();
+    if (!g) return null;
+    const rect = $("plot-overlay").getBoundingClientRect();
+    const px = Math.max(0, Math.min(g.w, clientX - rect.left));
+    return clampTime(g.xaxis.p2d(px));
+  }
+
+  function startResizeDrag(e, idx, type) {
+    if (e.button !== 0 || !state.currentRec) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const iv = state.intervals[idx];
+    if (!iv) return;
+
+    selectInterval(idx);
+    state.drag = {
+      type,
+      idx,
+      origStart: iv.start_s,
+      origEnd: iv.end_s,
+      curT: type === "resize-l" ? iv.start_s : iv.end_s,
+    };
+
+    const box = $("ov-boxes").querySelector(`.ov-box[data-idx="${idx}"]`);
+    if (box) box.classList.add("resizing");
+  }
+
+  $("plot-overlay").addEventListener("pointerdown", (e) => {
+    if (state.toolMode !== "select" || e.button !== 0 || !state.currentRec) return;
+    // Ignore clicks on tags/handles (handled separately)
+    if (e.target.closest(".ov-handle") || e.target.closest(".ov-tag")) return;
+
+    const t = clientXToTime(e.clientX);
+    if (t === null) return;
+    e.preventDefault();
+
+    state.drag = {
+      type: "create",
+      startT: t,
+      curT: t,
+    };
+    updateDraftBox();
+  });
+
+  window.addEventListener("pointermove", (e) => {
+    // Update lightweight cursor crosshair when hovering over plot stage
+    const stageRect = $("plot-overlay").getBoundingClientRect();
+    if (
+      state.currentRec &&
+      stageRect.width > 0 &&
+      e.clientX >= stageRect.left &&
+      e.clientX <= stageRect.right &&
+      e.clientY >= stageRect.top &&
+      e.clientY <= stageRect.bottom
+    ) {
+      const px = e.clientX - stageRect.left;
+      const g = getPlotGeom();
+      if (g) {
+        const t = clampTime(g.xaxis.p2d(px));
+        const cur = $("ov-cursor");
+        cur.style.display = "block";
+        cur.style.transform = `translateX(${px}px)`;
+        $("ov-cursor-time").textContent = `${t.toFixed(2)} s`;
+      }
+    } else if (!state.drag) {
+      $("ov-cursor").style.display = "none";
+    }
+
+    if (!state.drag || !state.currentRec) return;
+    const t = clientXToTime(e.clientX);
+    if (t === null) return;
+    state.drag.curT = t;
+
+    if (state.drag.type === "create") {
+      updateDraftBox();
+    } else {
+      const iv = state.intervals[state.drag.idx];
+      if (!iv) return;
+      if (state.drag.type === "resize-l") {
+        iv.start_s = round3(Math.min(t, iv.end_s - MIN_INTERVAL_S));
+      } else {
+        iv.end_s = round3(Math.max(t, iv.start_s + MIN_INTERVAL_S));
+      }
+      // Instant 60fps CSS update of the single box being resized
+      const g = getPlotGeom();
+      const box = $("ov-boxes").querySelector(`.ov-box[data-idx="${state.drag.idx}"]`);
+      if (g && box) {
+        const x0 = g.xaxis.d2p(iv.start_s);
+        const x1 = g.xaxis.d2p(iv.end_s);
+        box.style.left = `${Math.min(x0, x1)}px`;
+        box.style.width = `${Math.max(2, Math.abs(x1 - x0))}px`;
+      }
+      syncTableRowValues(state.drag.idx);
+    }
+  });
+
+  window.addEventListener("pointerup", () => {
+    if (!state.drag || !state.currentRec) return;
+    const d = state.drag;
+    state.drag = null;
+
+    if (d.type === "create") {
+      $("ov-draft").style.display = "none";
+      const x0 = Math.min(d.startT, d.curT);
+      const x1 = Math.max(d.startT, d.curT);
+
+      if (x1 - x0 < MIN_INTERVAL_S) {
+        // Treat tiny click as selecting any interval under cursor
+        const hitIdx = state.intervals.findIndex((iv) => d.startT >= iv.start_s && d.startT <= iv.end_s);
+        if (hitIdx !== -1) selectInterval(hitIdx);
+        return;
+      }
+
+      $("add-start").value = x0.toFixed(3);
+      $("add-end").value = x1.toFixed(3);
+      $("add-label").value = state.activeClass;
+
+      if ($("chk-auto-add").checked) {
+        addInterval(x0, x1, state.activeClass, "");
+      } else {
+        showToast(`Staged ${x0.toFixed(2)} – ${x1.toFixed(2)} s (click + Add to save)`);
+      }
+    } else {
+      const iv = state.intervals[d.idx];
+      const box = $("ov-boxes").querySelector(`.ov-box[data-idx="${d.idx}"]`);
+      if (box) box.classList.remove("resizing");
+      if (!iv) return;
+
+      if (Math.abs(iv.start_s - d.origStart) > 0.001 || Math.abs(iv.end_s - d.origEnd) > 0.001) {
+        queuePersistIntervals([...state.intervals], {
+          selectTarget: { ...iv },
+          rebuildTable: true,
+        });
+      }
+    }
+  });
+
+  $("plot-stage").addEventListener("pointerleave", () => {
+    if (!state.drag) $("ov-cursor").style.display = "none";
+  });
+
+  function updateDraftBox() {
+    const d = state.drag;
+    const draft = $("ov-draft");
+    const g = getPlotGeom();
+    if (!d || d.type !== "create" || !g) {
+      draft.style.display = "none";
+      return;
+    }
+    const t0 = Math.min(d.startT, d.curT);
+    const t1 = Math.max(d.startT, d.curT);
+    const x0 = g.xaxis.d2p(t0);
+    const x1 = g.xaxis.d2p(t1);
+    const col = state.colors[state.activeClass] || { line: "#2563eb", fill: "rgba(37,99,235,0.18)" };
+
+    draft.style.display = "block";
+    draft.style.left = `${Math.min(x0, x1)}px`;
+    draft.style.width = `${Math.max(1, Math.abs(x1 - x0))}px`;
+    draft.style.borderColor = col.line;
+    draft.style.background = col.fill;
+    $("ov-draft-label").textContent = `${state.activeClass}  ${t0.toFixed(2)}–${t1.toFixed(2)}s (${(t1 - t0).toFixed(2)}s)`;
+  }
+
+  /* ------------------------------------------------------------------
+   * Interval Selection & Serialized Save Queue (Zero Races, Zero Focus Loss)
+   * ------------------------------------------------------------------ */
+
+  function selectInterval(idx) {
+    if (state.selectedIdx === idx) return;
+    state.selectedIdx = idx;
+    $("btn-play-selected").disabled = idx < 0 || idx >= state.intervals.length;
+
+    $("intervals-container").querySelectorAll(".iv-row").forEach((tr, i) => {
+      tr.classList.toggle("selected", i === idx);
+    });
+    $("ov-boxes").querySelectorAll(".ov-box").forEach((box) => {
+      box.classList.toggle("selected", Number(box.dataset.idx) === idx);
     });
   }
 
-  function onPlotSelected(ev) {
-    if (!ev || !ev.range || !state.currentRec) return;
-    const xKey = Object.keys(ev.range).find((k) => k.startsWith("x"));
-    if (!xKey) return;
-    let [x0, x1] = ev.range[xKey];
-    if (x0 > x1) [x0, x1] = [x1, x0];
-
-    x0 = Math.max(0, Math.round(x0 * 1000) / 1000);
-    x1 = Math.min(state.currentRec.duration_s, Math.round(x1 * 1000) / 1000);
-
-    // Clear Plotly's unselected-point dimming immediately
-    const plotEl = $("plot");
-    const nTraces = (plotEl.data || []).length;
-    if (nTraces > 0) {
-      Plotly.restyle(plotEl, { selectedpoints: new Array(nTraces).fill(null) });
-    }
-
-    if (x1 - x0 < 0.03) return;
-
-    $("add-start").value = x0.toFixed(3);
-    $("add-end").value = x1.toFixed(3);
-    $("add-label").value = state.activeClass;
-
-    if ($("chk-auto-add").checked) {
-      addInterval(x0, x1, state.activeClass, "");
-    } else {
-      showToast(`Staged ${x0.toFixed(2)} – ${x1.toFixed(2)} s (click + Add to save)`);
-    }
-  }
-
-  function onPlotClick(ev) {
-    if (!ev || !ev.points || ev.points.length === 0 || !state.currentRec) return;
-    const t = Number(ev.points[0].x);
-    if (Number.isNaN(t)) return;
-
-    // If user clicked inside an existing labeled interval, select it
-    const hitIdx = state.intervals.findIndex((iv) => t >= iv.start_s && t <= iv.end_s);
-    if (hitIdx !== -1 && hitIdx !== state.selectedIdx) {
-      state.selectedIdx = hitIdx;
-      renderIntervalsTable();
-      updatePlotOverlaysOnly();
-    }
-  }
-
-  async function addInterval(start_s, end_s, label, note = "") {
+  function addInterval(start_s, end_s, label, note = "") {
     if (!state.currentRec) return;
     if (Number.isNaN(start_s) || Number.isNaN(end_s) || end_s <= start_s) {
       showToast("End time must be greater than start time.", true);
       return;
     }
-    const next = [...state.intervals, { start_s, end_s, label, note }];
-    await persistIntervals(next, { selectTarget: { start_s, end_s, label } });
+    const newIv = { start_s: round3(start_s), end_s: round3(end_s), label, note };
+    const next = [...state.intervals, newIv].sort((a, b) => a.start_s - b.start_s || a.end_s - b.end_s);
+    state.intervals = next;
+    state.selectedIdx = next.indexOf(newIv);
+    renderOverlayBoxes();
+    renderIntervalsTable();
+    queuePersistIntervals(next, { selectTarget: newIv, rebuildTable: false });
   }
 
-  async function persistIntervals(intervals, opts = {}) {
+  function queuePersistIntervals(intervals, opts = {}) {
     if (!state.currentRec) return;
-    state.saving = true;
+    state.queuedSave = {
+      path: state.currentRec.rel_path,
+      intervals: intervals.map((iv) => ({ ...iv })),
+      opts,
+    };
+    if (!state.isSaving) {
+      drainSaveQueue();
+    }
+  }
+
+  async function drainSaveQueue() {
+    if (state.isSaving || !state.queuedSave) return;
+    const job = state.queuedSave;
+    state.queuedSave = null;
+    state.isSaving = true;
     $("save-indicator").textContent = "Saving…";
 
     try {
@@ -1312,60 +1810,60 @@
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          path: state.currentRec.rel_path,
-          intervals,
+          path: job.path,
+          intervals: job.intervals,
         }),
       });
 
-      state.intervals = res.labels || [];
-      state.warnings = res.warnings || [];
-      state.currentRec.label_status = res.status;
-      state.currentRec.label_summary = res.summary;
-      state.currentRec.labels = state.intervals;
+      // Patch sidebar & stats locally (no full disk rescan!)
+      patchSidebarItem(job.path, res.status, res.summary, res.counts);
 
-      if (opts.selectTarget) {
-        const t = opts.selectTarget;
-        state.selectedIdx = state.intervals.findIndex(
-          (iv) => Math.abs(iv.start_s - t.start_s) < 0.01 &&
-                  Math.abs(iv.end_s - t.end_s) < 0.01 &&
-                  iv.label === t.label
-        );
-      } else if (state.selectedIdx >= state.intervals.length) {
-        state.selectedIdx = state.intervals.length - 1;
+      // Only apply to active stage if user is still on the same recording
+      // and no newer edit is already queued
+      if (state.currentRec && state.currentRec.rel_path === job.path) {
+        state.currentRec.label_status = res.status;
+        state.currentRec.label_summary = res.summary;
+        state.warnings = res.warnings || [];
+        renderHeader();
+        renderWarnings();
+
+        if (!state.queuedSave) {
+          state.intervals = res.labels || [];
+          state.currentRec.labels = state.intervals;
+
+          if (job.opts.selectTarget) {
+            const t = job.opts.selectTarget;
+            state.selectedIdx = state.intervals.findIndex(
+              (iv) => Math.abs(iv.start_s - t.start_s) < 0.01 &&
+                      Math.abs(iv.end_s - t.end_s) < 0.01 &&
+                      iv.label === t.label
+            );
+          } else if (state.selectedIdx >= state.intervals.length) {
+            state.selectedIdx = state.intervals.length - 1;
+          }
+
+          renderOverlayBoxes();
+          if (job.opts.rebuildTable !== false) {
+            renderIntervalsTable();
+          } else {
+            $("intervals-title").textContent = `Labeled Intervals (${state.intervals.length})`;
+            $("btn-play-selected").disabled = state.selectedIdx < 0 || state.selectedIdx >= state.intervals.length;
+          }
+        }
+        $("save-indicator").textContent = "Saved to labels.csv";
       }
-
-      $("save-indicator").textContent = "Saved to labels.csv";
-      renderHeader();
-      renderIntervalsTable();
-      updatePlotOverlaysOnly();
-
-      // Update sidebar item & stats without reloading plot
-      await syncSidebarMetadata();
     } catch (err) {
       $("save-indicator").textContent = "Save failed";
       showToast(`Save error: ${err.message}`, true);
     } finally {
-      state.saving = false;
+      state.isSaving = false;
+      if (state.queuedSave) {
+        drainSaveQueue();
+      }
     }
   }
 
-  async function syncSidebarMetadata() {
-    const folder = $("f-folder").value;
-    const win = $("f-window").value;
-    const sess = $("f-session").value;
-    const status = $("f-status").value;
-    const search = $("f-search").value.trim();
-    const params = new URLSearchParams({ folder, window: win, session: sess, status, search });
-    try {
-      const data = await api(`/api/labeler/recordings?${params.toString()}`);
-      state.recordings = data.recordings;
-      renderStats(data.stats);
-      renderRecordingList();
-    } catch {}
-  }
-
-  function renderIntervalsTable() {
-    $("intervals-title").textContent = `Labeled Intervals (${state.intervals.length})`;
+  function renderWarnings() {
     const warnEl = $("warning-banner");
     if (state.warnings.length > 0) {
       warnEl.style.display = "block";
@@ -1373,7 +1871,42 @@
     } else {
       warnEl.style.display = "none";
     }
+  }
 
+  /* ------------------------------------------------------------------
+   * Intervals Table (Debounced Edits, Preserves Focus)
+   * ------------------------------------------------------------------ */
+
+  function syncTableRowValues(idx) {
+    const iv = state.intervals[idx];
+    if (!iv) return;
+    const tr = $("intervals-container").querySelector(`tr[data-idx="${idx}"]`);
+    if (!tr) return;
+    const inpStart = tr.querySelector(".inp-start");
+    const inpEnd = tr.querySelector(".inp-end");
+    const tdDur = tr.querySelector(".iv-dur");
+    if (inpStart && document.activeElement !== inpStart) inpStart.value = iv.start_s.toFixed(3);
+    if (inpEnd && document.activeElement !== inpEnd) inpEnd.value = iv.end_s.toFixed(3);
+    if (tdDur) tdDur.textContent = `${(iv.end_s - iv.start_s).toFixed(2)}s`;
+  }
+
+  let tableEditDebounce = null;
+  function scheduleTableEditSave(idx) {
+    clearTimeout(tableEditDebounce);
+    $("save-indicator").textContent = "Editing…";
+    tableEditDebounce = setTimeout(() => {
+      const iv = state.intervals[idx];
+      if (!iv || iv.end_s <= iv.start_s) return;
+      queuePersistIntervals(state.intervals, {
+        selectTarget: { ...iv },
+        rebuildTable: false, // Keep input focus!
+      });
+    }, 280);
+  }
+
+  function renderIntervalsTable() {
+    $("intervals-title").textContent = `Labeled Intervals (${state.intervals.length})`;
+    renderWarnings();
     $("btn-play-selected").disabled = state.selectedIdx < 0 || state.selectedIdx >= state.intervals.length;
 
     const box = $("intervals-container");
@@ -1395,7 +1928,7 @@
           <th style="width:100px;">End (s)</th>
           <th style="width:65px;">Dur</th>
           <th>Note</th>
-          <th style="width:120px;">Actions</th>
+          <th style="width:110px;">Actions</th>
         </tr>
       </thead>
       <tbody></tbody>
@@ -1405,13 +1938,8 @@
     state.intervals.forEach((iv, idx) => {
       const tr = document.createElement("tr");
       tr.className = "iv-row" + (idx === state.selectedIdx ? " selected" : "");
-      tr.addEventListener("click", () => {
-        if (state.selectedIdx !== idx) {
-          state.selectedIdx = idx;
-          renderIntervalsTable();
-          updatePlotOverlaysOnly();
-        }
-      });
+      tr.dataset.idx = String(idx);
+      tr.addEventListener("click", () => selectInterval(idx));
 
       const col = state.colors[iv.label] || { line: "#64748b" };
 
@@ -1428,10 +1956,11 @@
       clsSel.value = iv.label;
       clsSel.addEventListener("click", (e) => e.stopPropagation());
       clsSel.addEventListener("change", () => {
-        const updated = state.intervals.map((item, i) =>
-          i === idx ? { ...item, label: clsSel.value } : item
-        );
-        persistIntervals(updated, { selectTarget: updated[idx] });
+        iv.label = clsSel.value;
+        const nextCol = state.colors[iv.label] || { line: "#64748b" };
+        clsSel.style.borderLeft = `4px solid ${nextCol.line}`;
+        renderOverlayBoxes();
+        queuePersistIntervals(state.intervals, { selectTarget: { ...iv }, rebuildTable: false });
       });
       tdCls.appendChild(clsSel);
 
@@ -1439,18 +1968,18 @@
       const tdStart = document.createElement("td");
       const inpStart = document.createElement("input");
       inpStart.type = "number";
-      inpStart.className = "iv-num";
+      inpStart.className = "iv-num inp-start";
       inpStart.step = "0.05";
       inpStart.min = "0";
       inpStart.value = iv.start_s.toFixed(3);
       inpStart.addEventListener("click", (e) => e.stopPropagation());
-      inpStart.addEventListener("change", () => {
+      inpStart.addEventListener("input", () => {
         const val = parseFloat(inpStart.value);
-        if (Number.isNaN(val)) return;
-        const updated = state.intervals.map((item, i) =>
-          i === idx ? { ...item, start_s: val } : item
-        );
-        persistIntervals(updated, { selectTarget: updated[idx] });
+        if (Number.isNaN(val) || val < 0 || val >= iv.end_s) return;
+        iv.start_s = clampTime(val);
+        syncTableRowValues(idx);
+        renderOverlayBoxes();
+        scheduleTableEditSave(idx);
       });
       tdStart.appendChild(inpStart);
 
@@ -1458,18 +1987,18 @@
       const tdEnd = document.createElement("td");
       const inpEnd = document.createElement("input");
       inpEnd.type = "number";
-      inpEnd.className = "iv-num";
+      inpEnd.className = "iv-num inp-end";
       inpEnd.step = "0.05";
       inpEnd.min = "0";
       inpEnd.value = iv.end_s.toFixed(3);
       inpEnd.addEventListener("click", (e) => e.stopPropagation());
-      inpEnd.addEventListener("change", () => {
+      inpEnd.addEventListener("input", () => {
         const val = parseFloat(inpEnd.value);
-        if (Number.isNaN(val)) return;
-        const updated = state.intervals.map((item, i) =>
-          i === idx ? { ...item, end_s: val } : item
-        );
-        persistIntervals(updated, { selectTarget: updated[idx] });
+        if (Number.isNaN(val) || val <= iv.start_s) return;
+        iv.end_s = clampTime(val);
+        syncTableRowValues(idx);
+        renderOverlayBoxes();
+        scheduleTableEditSave(idx);
       });
       tdEnd.appendChild(inpEnd);
 
@@ -1486,11 +2015,9 @@
       inpNote.value = iv.note || "";
       inpNote.placeholder = "note...";
       inpNote.addEventListener("click", (e) => e.stopPropagation());
-      inpNote.addEventListener("change", () => {
-        const updated = state.intervals.map((item, i) =>
-          i === idx ? { ...item, note: inpNote.value.trim() } : item
-        );
-        persistIntervals(updated, { selectTarget: updated[idx] });
+      inpNote.addEventListener("input", () => {
+        iv.note = inpNote.value.trim();
+        scheduleTableEditSave(idx);
       });
       tdNote.appendChild(inpNote);
 
@@ -1503,8 +2030,7 @@
       playBtn.title = "Play this interval";
       playBtn.addEventListener("click", (e) => {
         e.stopPropagation();
-        state.selectedIdx = idx;
-        renderIntervalsTable();
+        selectInterval(idx);
         playInterval(iv);
       });
 
@@ -1515,20 +2041,50 @@
       delBtn.title = "Delete interval";
       delBtn.addEventListener("click", (e) => {
         e.stopPropagation();
-        const updated = state.intervals.filter((_, i) => i !== idx);
+        state.intervals = state.intervals.filter((_, i) => i !== idx);
         if (state.selectedIdx === idx) state.selectedIdx = -1;
-        persistIntervals(updated);
+        else if (state.selectedIdx > idx) state.selectedIdx--;
+        renderOverlayBoxes();
+        renderIntervalsTable();
+        queuePersistIntervals(state.intervals, { rebuildTable: false });
       });
 
       tdAct.appendChild(playBtn);
       tdAct.appendChild(delBtn);
-
       tr.append(tdCls, tdStart, tdEnd, tdDur, tdNote, tdAct);
       tbody.appendChild(tr);
     });
 
     box.innerHTML = "";
     box.appendChild(table);
+  }
+
+  /* ------------------------------------------------------------------
+   * Audio Playback & 60 FPS Zero-Cost Playhead
+   * ------------------------------------------------------------------ */
+
+  function setupAudio(rec) {
+    const audio = $("audio-el");
+    audio.src = rec.audio_url;
+    audio.load();
+    updateTimeReadout(0, rec.duration_s);
+    updatePlayheadPosition(null);
+    $("btn-play-pause").textContent = "▶ Play";
+  }
+
+  function updateTimeReadout(cur, dur) {
+    $("time-readout").textContent = `${cur.toFixed(2)} / ${(dur || 0).toFixed(2)} s`;
+  }
+
+  function stopAudio() {
+    const audio = $("audio-el");
+    audio.pause();
+    state.segmentStopAt = null;
+    if (state.playheadRaf) {
+      cancelAnimationFrame(state.playheadRaf);
+      state.playheadRaf = null;
+    }
+    $("btn-play-pause").textContent = "▶ Play";
   }
 
   function playInterval(iv) {
@@ -1551,11 +2107,11 @@
       }
       const t = audio.currentTime;
       updateTimeReadout(t, state.currentRec?.duration_s || audio.duration || 0);
-      updatePlotOverlaysOnly(t);
+      updatePlayheadPosition(t);
 
       if (state.segmentStopAt !== null && t >= state.segmentStopAt) {
         stopAudio();
-        updatePlotOverlaysOnly(null);
+        updatePlayheadPosition(null);
         return;
       }
       state.playheadRaf = requestAnimationFrame(tick);
@@ -1565,14 +2121,9 @@
     }
   }
 
-  function setDragMode(mode) {
-    state.dragMode = mode;
-    $("btn-mode-select").classList.toggle("btn-active", mode === "select");
-    $("btn-mode-zoom").classList.toggle("btn-active", mode === "zoom");
-    if (state.plotReady && state.currentRec) {
-      Plotly.relayout($("plot"), { dragmode: mode, selectdirection: "h" });
-    }
-  }
+  /* ------------------------------------------------------------------
+   * Navigation & Permanent Deletion
+   * ------------------------------------------------------------------ */
 
   function navigateRelative(delta) {
     if (state.recordings.length === 0) return;
@@ -1631,7 +2182,10 @@
     }
   }
 
-  // Event bindings
+  /* ------------------------------------------------------------------
+   * Event Bindings & Keyboard Shortcuts
+   * ------------------------------------------------------------------ */
+
   $("f-folder").addEventListener("change", () => refreshRecordings(true));
   $("f-window").addEventListener("change", () => refreshRecordings(true));
   $("f-session").addEventListener("change", () => refreshRecordings(true));
@@ -1651,9 +2205,7 @@
     }
     renderRecordingList();
   });
-  $("btn-batch-delete").addEventListener("click", () => {
-    openDeleteModal(Array.from(state.checkedPaths));
-  });
+  $("btn-batch-delete").addEventListener("click", () => openDeleteModal(Array.from(state.checkedPaths)));
   $("btn-delete-current").addEventListener("click", () => {
     if (state.activePath) openDeleteModal([state.activePath]);
   });
@@ -1667,11 +2219,12 @@
   $("btn-next").addEventListener("click", () => navigateRelative(1));
   $("btn-next-unlabeled").addEventListener("click", navigateNextUnlabeled);
 
-  $("btn-mode-select").addEventListener("click", () => setDragMode("select"));
-  $("btn-mode-zoom").addEventListener("click", () => setDragMode("zoom"));
-  $("btn-reset-zoom").addEventListener("click", () => {
-    if (state.currentRec) renderPlot(true);
-  });
+  $("btn-mode-select").addEventListener("click", () => setToolMode("select"));
+  $("btn-mode-zoom").addEventListener("click", () => setToolMode("zoom"));
+  $("btn-mode-pan").addEventListener("click", () => setToolMode("pan"));
+  $("btn-zoom-in").addEventListener("click", () => zoomTimeline(0.5));
+  $("btn-zoom-out").addEventListener("click", () => zoomTimeline(2.0));
+  $("btn-reset-zoom").addEventListener("click", resetTimelineZoom);
 
   ["chk-dyn-accel", "chk-raw-accel", "chk-gyro", "chk-rms"].forEach((id) => {
     $(id).addEventListener("change", () => renderPlot(false));
@@ -1685,28 +2238,31 @@
     }
   });
 
-  $("btn-mark-bg").addEventListener("click", async () => {
+  $("btn-mark-bg").addEventListener("click", () => {
     if (!state.currentRec) return;
-    await persistIntervals([]);
+    state.intervals = [];
+    state.selectedIdx = -1;
+    renderOverlayBoxes();
+    renderIntervalsTable();
+    queuePersistIntervals([], { rebuildTable: true });
     showToast("Marked as background-only.");
     navigateNextUnlabeled();
   });
 
   $("btn-reset-labels").addEventListener("click", async () => {
     if (!state.currentRec) return;
+    const relPath = state.currentRec.rel_path;
     try {
-      await api(`/api/labeler/labels?path=${encodeURIComponent(state.currentRec.rel_path)}`, {
-        method: "DELETE",
-      });
+      await api(`/api/labeler/labels?path=${encodeURIComponent(relPath)}`, { method: "DELETE" });
       state.intervals = [];
       state.selectedIdx = -1;
       state.warnings = [];
       state.currentRec.label_status = "unlabeled";
       state.currentRec.label_summary = "unlabeled";
       renderHeader();
+      renderOverlayBoxes();
       renderIntervalsTable();
-      updatePlotOverlaysOnly();
-      await syncSidebarMetadata();
+      patchSidebarItem(relPath, "unlabeled", "unlabeled", {});
       showToast("Reset to unlabeled (labels.csv removed).");
     } catch (err) {
       showToast(`Reset failed: ${err.message}`, true);
@@ -1750,14 +2306,13 @@
   });
   audioEl.addEventListener("ended", () => {
     stopAudio();
-    updatePlotOverlaysOnly(null);
+    updatePlayheadPosition(null);
   });
   audioEl.addEventListener("seeked", () => {
     updateTimeReadout(audioEl.currentTime, state.currentRec?.duration_s || audioEl.duration || 0);
-    if (!audioEl.paused) updatePlotOverlaysOnly(audioEl.currentTime);
+    updatePlayheadPosition(audioEl.paused ? null : audioEl.currentTime);
   });
 
-  // Keyboard shortcuts
   window.addEventListener("keydown", (e) => {
     const tag = (e.target.tagName || "").toLowerCase();
     if (tag === "input" || tag === "textarea" || tag === "select") return;
@@ -1782,7 +2337,19 @@
       }
     } else if (e.key === "z" || e.key === "Z") {
       e.preventDefault();
-      setDragMode(state.dragMode === "select" ? "zoom" : "select");
+      setToolMode(state.toolMode === "select" ? "zoom" : "select");
+    } else if (e.key === "h" || e.key === "H") {
+      e.preventDefault();
+      setToolMode(state.toolMode === "pan" ? "select" : "pan");
+    } else if (e.key === "+" || e.key === "=") {
+      e.preventDefault();
+      zoomTimeline(0.5);
+    } else if (e.key === "-") {
+      e.preventDefault();
+      zoomTimeline(2.0);
+    } else if (e.key === "0") {
+      e.preventDefault();
+      resetTimelineZoom();
     } else if (e.key === "b" || e.key === "B") {
       e.preventDefault();
       $("btn-mark-bg").click();
@@ -1797,20 +2364,21 @@
       navigateNextUnlabeled();
     } else if ((e.key === "Delete" || e.key === "Backspace") && state.selectedIdx >= 0) {
       e.preventDefault();
-      const updated = state.intervals.filter((_, i) => i !== state.selectedIdx);
+      const idx = state.selectedIdx;
+      state.intervals = state.intervals.filter((_, i) => i !== idx);
       state.selectedIdx = -1;
-      persistIntervals(updated);
+      renderOverlayBoxes();
+      renderIntervalsTable();
+      queuePersistIntervals(state.intervals, { rebuildTable: false });
     }
   });
 
-  // Listen for refresh postMessage from parent Gradio tab selection
   window.addEventListener("message", (ev) => {
     if (ev.data && ev.data.type === "wad-refresh-labeler") {
       refreshRecordings(true);
     }
   });
 
-  // Initialize
   (async function init() {
     try {
       const cfg = await api("/api/labeler/config");
