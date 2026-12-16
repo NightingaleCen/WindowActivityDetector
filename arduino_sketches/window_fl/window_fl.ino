@@ -5,6 +5,7 @@
  *   - classifies live 1 s windows from the PDM mic + accelerometer
  *   - learns from new live examples you label over Serial
  *   - federated averaging (FedAvg) with a second board over BLE
+ *   - latency and memory measurements (`bench`, `mem`, per-round FedAvg timing)
  *
  * Everything is driven by text commands in the Serial Monitor (115200 baud,
  * line ending "Newline"). Type `help` to list them.
@@ -40,6 +41,7 @@
 
 #include "ble_protocol.h"
 #include "features.h"
+#include "perf.h"
 #include "train.h"
 
 #if BOARD_ID == 'A'
@@ -51,6 +53,20 @@
 #endif
 static_assert(WAD_DATASET_FEATURES == WAD_NUM_FEATURES,
               "dataset header was exported with a different feature set: run `make export` in host_test");
+/* Board A's final test set: new recordings that were never used for training
+ * or tuning (made with `make final-export`). Note the *_TEST_* arrays above are
+ * really the validation set we tuned on. */
+#if BOARD_ID == 'A' && defined(__has_include)
+#if __has_include("wad_final_a.h")
+#include "wad_final_a.h"
+#define WAD_HAS_FINAL 1
+static_assert(WAD_FINAL_FEATURES == WAD_NUM_FEATURES,
+              "wad_final_a.h was exported with a different feature set: run `make final-export` in host_test");
+#endif
+#endif
+#ifndef WAD_HAS_FINAL
+#define WAD_HAS_FINAL 0
+#endif
 
 // ------------------------------- training ---------------------------------
 static constexpr float kLr = 0.02f;      /* same as host_test/sim_train */
@@ -59,6 +75,8 @@ static constexpr uint32_t kSeed = 1;     /* identical init on both boards */
 static constexpr int kDefaultEpochs = 40;
 static constexpr int kDefaultRounds = 20;
 static constexpr int kDefaultLocalEpochs = 2;
+static constexpr int kLearnSteps = 10;   /* SGD steps per `learn` example */
+static constexpr int kDefaultBenchReps = 100;
 
 static const char *const kClassNames[WAD_NUM_CLASSES] = {"background", "open", "close", "knock"};
 
@@ -91,6 +109,7 @@ static float recentX[kRecent][WAD_NUM_FEATURES];
 static float recentEvent[kRecent]; /* 1 - P(background) */
 static uint32_t recentWin[kRecent];
 static int recentHead = 0, recentCount = 0;
+static PerfStat liveStat; /* per-window compute time during `infer` */
 
 // --------------------------------- BLE ------------------------------------
 static BLEService wadService(WAD_SVC_UUID);
@@ -104,6 +123,8 @@ static bool fedWaiting = false;
 static uint8_t rxBuf[WAD_PAYLOAD_BUF], txBuf[WAD_PAYLOAD_BUF];
 static volatile bool pendingTrain = false, pendingCommit = false, pendingDone = false;
 static uint8_t pendingRound = 0, pendingEpochs = 0;
+static uint32_t lastLocalTrainMs = 0;            /* board B: local training time of the round */
+static uint32_t bleMsgsSent = 0, bleMsgsRead = 0; /* board A: 20-byte messages, all rounds */
 
 // =============================== helpers ==================================
 static void setRgb(bool r, bool g, bool b)
@@ -153,6 +174,48 @@ static void printProbs(const float *pr)
     Serial.print(kClassNames[c]);
     Serial.print(' ');
     Serial.print(pr[c], 2);
+  }
+}
+
+// ============================ memory report ===============================
+/* prints MEM,<phase>,<item>,<bytes> (host/bench_log.py picks these up) */
+static void memLine(const char *phase, const char *item, uint32_t bytes)
+{
+  Serial.print("MEM,"); Serial.print(phase); Serial.print(',');
+  Serial.print(item); Serial.print(','); Serial.println(bytes);
+}
+
+/* Stack and heap use from Mbed OS. Almost all heap is the BLE stack, the
+ * sketch never mallocs. withStatic also lists our own buffers; the total
+ * static RAM is in the compiler's "Global variables use ..." line. */
+static void printMemory(const char *phase, bool withStatic)
+{
+  PerfMem m = perfMemory();
+  if (m.ok) {
+    memLine(phase, "main_stack_peak", m.mainStackMax);
+    memLine(phase, "main_stack_reserved", m.mainStackReserved);
+    memLine(phase, "all_threads_stack_peak", m.allStackMax);
+    memLine(phase, "all_threads_stack_reserved", m.allStackReserved);
+    memLine(phase, "heap_in_use", m.heapCur);
+    memLine(phase, "heap_peak", m.heapMax);
+    memLine(phase, "heap_reserved", m.heapReserved);
+  } else {
+    Serial.println("(Mbed OS memory statistics are not available on this build)");
+  }
+  if (withStatic) {
+    memLine("static_ram", "model_weights", sizeof(model));
+    memLine("static_ram", "normaliser_and_class_weights", sizeof(norm) + sizeof(classW));
+    memLine("static_ram", "feature_extractor", sizeof(fx));
+    memLine("static_ram", "audio_ring", sizeof(audioRing) + sizeof(pdmDiscard));
+    memLine("static_ram", "shuffle_index", sizeof(order));
+    memLine("static_ram", "live_history",
+            sizeof(recentX) + sizeof(recentEvent) + sizeof(recentWin) + sizeof(hist));
+    memLine("static_ram", "fed_buffers", sizeof(rxBuf) + sizeof(txBuf));
+    memLine("flash", "dataset",
+            sizeof(wad_train_x) + sizeof(wad_train_y) + sizeof(wad_test_x) + sizeof(wad_test_y));
+#if WAD_HAS_FINAL
+    memLine("flash", "final_test_set", sizeof(wad_final_x) + sizeof(wad_final_y));
+#endif
   }
 }
 
@@ -208,15 +271,16 @@ static float trainEpochs(int epochs, bool verbose)
   return meanLoss;
 }
 
-/* Evaluate on the held-out test windows; returns macro-F1. */
-static float evaluate(bool printMatrix, float *accOut)
+/* Evaluate on n windows (xs: n rows of WAD_NUM_FEATURES); returns macro-F1. */
+static float evaluateSet(const char *title, const float *xs, const uint8_t *ys, int n,
+                         bool printMatrix, float *accOut)
 {
   uint32_t cm[WAD_NUM_CLASSES][WAD_NUM_CLASSES] = {{0}};
   uint32_t t0 = micros();
-  for (int i = 0; i < WAD_TEST_N; i++) {
+  for (int i = 0; i < n; i++) {
     float xn[WAD_NUM_FEATURES];
-    wad_norm_apply(&norm, wad_test_x[i], xn);
-    cm[wad_test_y[i]][wad_predict(&model, xn, nullptr)]++;
+    wad_norm_apply(&norm, xs + i * WAD_NUM_FEATURES, xn);
+    cm[ys[i]][wad_predict(&model, xn, nullptr)]++;
   }
   uint32_t dt = micros() - t0;
 
@@ -232,13 +296,13 @@ static float evaluate(bool printMatrix, float *accOut)
     f1sum += (p + r) > 0 ? 2 * p * r / (p + r) : 0.0f;
     ncls++;
   }
-  float acc = (float)ok / WAD_TEST_N, f1 = ncls ? f1sum / ncls : 0.0f;
+  float acc = n ? (float)ok / n : 0.0f, f1 = ncls ? f1sum / ncls : 0.0f;
   if (accOut) *accOut = acc;
 
   if (printMatrix) {
-    Serial.print("Test set ("); Serial.print(WAD_TEST_N); Serial.print(" windows): accuracy ");
+    Serial.print(title); Serial.print(" ("); Serial.print(n); Serial.print(" windows): accuracy ");
     Serial.print(acc, 3); Serial.print(", macro-F1 "); Serial.print(f1, 3);
-    Serial.print("  ["); Serial.print((float)dt / WAD_TEST_N, 1); Serial.println(" us/inference]");
+    Serial.print("  ["); Serial.print(n ? (float)dt / n : 0.0f, 1); Serial.println(" us/inference]");
     Serial.println("  true\\pred    background   open  close  knock");
     for (int r = 0; r < WAD_NUM_CLASSES; r++) {
       char line[64];
@@ -249,6 +313,22 @@ static float evaluate(bool printMatrix, float *accOut)
     }
   }
   return f1;
+}
+
+/* validation set: what the features and hyperparameters were tuned on */
+static float evaluate(bool printMatrix, float *accOut)
+{
+  return evaluateSet("Validation set", &wad_test_x[0][0], wad_test_y, WAD_TEST_N, printMatrix, accOut);
+}
+
+/* final test set (board A only): look at it once, after everything is fixed */
+static void evaluateFinal()
+{
+#if WAD_HAS_FINAL
+  evaluateSet("FINAL test set", &wad_final_x[0][0], wad_final_y, WAD_FINAL_N, true, nullptr);
+#else
+  Serial.println("No final test set on this board (board A only, after `make final-export`).");
+#endif
 }
 
 // ============================== live sensing ==============================
@@ -278,6 +358,7 @@ static void startInfer(bool verbose)
   hopCount = hopIndex = 0;
   histN = smoothed = 0;
   recentHead = recentCount = 0;
+  liveStat = PerfStat();
   inferVerbose = verbose;
   noInterrupts();
   audioR = audioW; /* drop stale audio */
@@ -297,15 +378,30 @@ static void stopInfer()
   setRgb(false, false, false);
   Serial.print("Live inference stopped. Audio chunks dropped: ");
   Serial.println(audioDropped);
+  if (liveStat.n) {
+    /* features + normalisation + prediction of each 1 s window; budget = 0.25 s hop */
+    Serial.print("Per-window compute: mean "); Serial.print(liveStat.meanUs(), 1);
+    Serial.print(" us, max "); Serial.print(liveStat.maxUs(), 1);
+    Serial.print(" us over "); Serial.print(liveStat.n);
+    Serial.print(" windows (");
+    Serial.print(100.0f * liveStat.meanUs() / 250000.0f, 3);
+    Serial.println(" % of the 250 ms hop)");
+    Serial.print("BENCH,live_window,"); Serial.print(liveStat.n); Serial.print(',');
+    Serial.print(liveStat.minUs(), 2); Serial.print(','); Serial.print(liveStat.meanUs(), 2);
+    Serial.print(','); Serial.print(liveStat.maxUs(), 2); Serial.print(',');
+    Serial.print(liveStat.meanCycles(), 0); Serial.println(",,");
+  }
 }
 
 static void classifyWindow()
 {
   float pool[WAD_POOL_SIZE], x[WAD_NUM_FEATURES], xn[WAD_NUM_FEATURES], pr[WAD_NUM_CLASSES];
+  uint32_t c0 = perfCycles();
   wad_fx_compute_pool(&fx, pool);
   wad_fx_select(pool, x);
   wad_norm_apply(&norm, x, xn);
   int c = wad_predict(&model, xn, pr);
+  liveStat.add(perfCycles() - c0);
 
   memcpy(recentX[recentHead], x, sizeof(x));
   recentEvent[recentHead] = 1.0f - pr[0];
@@ -384,13 +480,16 @@ static void learnLive(int label)
   wad_norm_apply(&norm, recentX[best], xn);
   wad_predict(&model, xn, before);
   wad_train_cfg_t cfg = {0.01f, {1.0f, 1.0f, 1.0f, 1.0f}};
-  for (int k = 0; k < 10; k++) wad_train_step(&model, &cfg, xn, label);
+  uint32_t c0 = perfCycles();
+  for (int k = 0; k < kLearnSteps; k++) wad_train_step(&model, &cfg, xn, label);
+  uint32_t dc = perfCycles() - c0;
   wad_predict(&model, xn, after);
   liveLearned++;
   Serial.print("Learned '"); Serial.print(kClassNames[label]);
   Serial.print("' from window t="); Serial.print(recentWin[best] * 0.25f, 2);
   Serial.print("s: P("); Serial.print(kClassNames[label]); Serial.print(") ");
-  Serial.print(before[label], 2); Serial.print(" -> "); Serial.println(after[label], 2);
+  Serial.print(before[label], 2); Serial.print(" -> "); Serial.print(after[label], 2);
+  Serial.print("  ("); Serial.print(dc / kCyclesPerUs, 1); Serial.println(" us)");
 }
 
 // ======================= federated averaging over BLE ======================
@@ -496,15 +595,19 @@ static void serviceFedPeripheral()
     if (pendingRound > 0) {
       float acc, f1 = evaluate(false, &acc);
       Serial.print("round "); Serial.print(pendingRound);
-      Serial.print(": global model on board B test set  acc "); Serial.print(acc, 3);
+      Serial.print(": global model on board B validation set  acc "); Serial.print(acc, 3);
       Serial.print("  macro-F1 "); Serial.print(f1, 3);
       Serial.print("  model "); printFingerprint(); Serial.println();
+      Serial.print("FEDB,"); Serial.print(pendingRound); Serial.print(',');
+      Serial.print(pendingEpochs); Serial.print(','); Serial.println(lastLocalTrainMs);
     }
   }
   if (pendingTrain) {
     pendingTrain = false;
     setRgb(false, true, true); /* cyan: training */
+    uint32_t t0 = millis();
     trainEpochs(pendingEpochs, false);
+    lastLocalTrainMs = millis() - t0;
     packPayload(txBuf);
     setState(pendingRound, STATE_TRAINED);
     setRgb(true, false, true);
@@ -513,6 +616,7 @@ static void serviceFedPeripheral()
     pendingDone = false;
     Serial.println("Federated training finished. Final global model on board B:");
     evaluate(true, nullptr);
+    printMemory("after_fed", false);
     stopFedPeripheral("Back to idle. Type `infer` to try the federated model live.");
   }
 }
@@ -520,11 +624,13 @@ static void serviceFedPeripheral()
 /* ---- board A: central + aggregator -------------------------------------- */
 static bool sendMsg(BLECharacteristic &ch, const WadMsg &m)
 {
+  bleMsgsSent++;
   return ch.writeValue((const uint8_t *)&m, sizeof(m));
 }
 
 static bool readMsg(BLECharacteristic &ch, WadMsg &m)
 {
+  bleMsgsRead++;
   if (!ch.read()) return false;
   int len = ch.valueLength();
   if (len < (int)sizeof(m)) return false;
@@ -629,26 +735,52 @@ static bool fetchRemote(BLECharacteristic &a2b, BLECharacteristic &b2a, uint8_t 
 
   uint32_t tStart = millis();
   bool ok = true;
+  /* time per round (ms): local training, waiting for B, pulling B's model,
+   * sending the merged model back; the merge itself is in us */
+  uint32_t sumTrain = 0, sumWait = 0, sumFetch = 0, sumSend = 0, sumMergeUs = 0, sumRound = 0;
+  uint32_t sumSent = 0, sumRead = 0;
+  int roundsDone = 0;
+  bleMsgsSent = bleMsgsRead = 0;
+  Serial.println("FED,round,train_a_ms,wait_b_ms,fetch_ms,merge_us,send_ms,round_ms,msgs_sent,msgs_read");
   for (int r = 1; r <= rounds && ok; r++) {
     uint32_t tr = millis();
+    uint32_t sent0 = bleMsgsSent, read0 = bleMsgsRead;
     WadMsg cmd = {};
     cmd.op = OP_TRAIN;
     cmd.round = (uint8_t)r;
     cmd.arg = (uint8_t)localEpochs;
     setRgb(false, true, true);
     ok = sendMsg(a2b, cmd);
+    uint32_t t1 = millis();
     if (ok) trainEpochs(localEpochs, false);           /* A trains while B trains */
+    uint32_t t2 = millis();
     if (ok) ok = waitState(peer, b2a, (uint8_t)r, STATE_TRAINED);
+    uint32_t t3 = millis();
     WadPayload remote;
     if (ok) ok = fetchRemote(a2b, b2a, (uint8_t)r, remote);
+    uint32_t t4 = millis();
     if (!ok) break;
+    uint32_t c0 = perfCycles();
     wad_fedavg_merge(&model, WAD_TRAIN_N, &remote.params, remote.n_train);
+    uint32_t mergeUs = (uint32_t)((perfCycles() - c0) / kCyclesPerUs);
+    uint32_t t5 = millis();
     ok = sendGlobal(a2b, (uint8_t)r) && waitState(peer, b2a, (uint8_t)r, STATE_COMMITTED);
+    uint32_t t6 = millis();
     setRgb(true, false, true);
+
+    Serial.print("FED,"); Serial.print(r); Serial.print(',');
+    Serial.print(t2 - t1); Serial.print(','); Serial.print(t3 - t2); Serial.print(',');
+    Serial.print(t4 - t3); Serial.print(','); Serial.print(mergeUs); Serial.print(',');
+    Serial.print(t6 - t5); Serial.print(','); Serial.print(t6 - tr); Serial.print(',');
+    Serial.print(bleMsgsSent - sent0); Serial.print(','); Serial.println(bleMsgsRead - read0);
+    sumTrain += t2 - t1; sumWait += t3 - t2; sumFetch += t4 - t3;
+    sumMergeUs += mergeUs; sumSend += t6 - t5; sumRound += t6 - tr;
+    sumSent += bleMsgsSent - sent0; sumRead += bleMsgsRead - read0;
+    roundsDone++;
 
     float acc, f1 = evaluate(false, &acc);
     Serial.print("round "); Serial.print(r);
-    Serial.print(": global model on board A test set  acc "); Serial.print(acc, 3);
+    Serial.print(": global model on board A validation set  acc "); Serial.print(acc, 3);
     Serial.print("  macro-F1 "); Serial.print(f1, 3);
     Serial.print("   (n_A "); Serial.print(WAD_TRAIN_N); Serial.print(", n_B "); Serial.print(remote.n_train);
     Serial.print(", "); Serial.print(millis() - tr); Serial.print(" ms)  model "); printFingerprint();
@@ -663,11 +795,122 @@ static bool fetchRemote(BLECharacteristic &a2b, BLECharacteristic &b2a, uint8_t 
     Serial.print("Federated training finished in "); Serial.print((millis() - tStart) / 1000.0f, 1);
     Serial.println(" s. Final global model on board A:");
     evaluate(true, nullptr);
+    if (WAD_HAS_FINAL) evaluateFinal();
+    if (roundsDone) {
+      float n = (float)roundsDone;
+      Serial.print("Mean per round: "); Serial.print(sumRound / n, 0); Serial.print(" ms = local training A ");
+      Serial.print(sumTrain / n, 0); Serial.print(" + waiting for B "); Serial.print(sumWait / n, 0);
+      Serial.print(" + pulling B's model "); Serial.print(sumFetch / n, 0);
+      Serial.print(" + merge "); Serial.print(sumMergeUs / n / 1000.0f, 3);
+      Serial.print(" + sending global model "); Serial.print(sumSend / n, 0); Serial.println(" ms");
+      Serial.print("Model payload "); Serial.print((int)sizeof(WadPayload)); Serial.print(" B = ");
+      Serial.print(WAD_NUM_CHUNKS); Serial.print(" x "); Serial.print((int)sizeof(WadMsg));
+      Serial.print("-byte messages each way; BLE messages per round: ");
+      Serial.print(sumSent / n, 1); Serial.print(" sent, "); Serial.print(sumRead / n, 1);
+      Serial.println(" read (includes status polls and retries)");
+    }
+    printMemory("after_fed", false);
   } else {
     Serial.println("Federated session aborted (link lost or timeout). Board A keeps its last model.");
   }
   peer.disconnect();
   setRgb(false, false, false);
+}
+
+// ============================== benchmark =================================
+static float benchNoise(uint32_t *r, float amp)
+{
+  return amp * (2.0f * ((float)(wad_rand(r) >> 8) / 16777216.0f) - 1.0f);
+}
+
+/* `bench [reps]`: time and stack of every stage, run on a copy of the model */
+static void runBench(int reps)
+{
+  if (inferOn) stopInfer();
+  if (reps < 1) reps = kDefaultBenchReps;
+  int slowReps = reps < 3 ? reps : 3; /* full epoch / full validation set */
+  Serial.print("Benchmark: "); Serial.print(reps); Serial.print(" repetitions (");
+  Serial.print(slowReps); Serial.print(" for epoch and validation set), timer: ");
+  Serial.println(perfDwt ? "DWT cycle counter @ 64 MHz" : "micros() (no cycle counter)");
+  Serial.println("Trains a copy of the model, so the weights are unchanged. The live buffer is refilled with noise.");
+  printMemory("before_bench", false);
+
+  /* fill a whole 1 s window with noise so feature extraction does real work */
+  uint32_t r = 0xC0FFEEu;
+  int16_t chunk[kPdmChunk];
+  wad_fx_reset(&fx);
+  while (!wad_fx_ready(&fx)) {
+    for (int i = 0; i < kPdmChunk; i++) chunk[i] = (int16_t)benchNoise(&r, 3000.0f);
+    wad_fx_push_audio(&fx, chunk, kPdmChunk);
+    wad_fx_push_imu(&fx, benchNoise(&r, 0.05f), benchNoise(&r, 0.05f), 1.0f + benchNoise(&r, 0.05f));
+  }
+
+  wad_params_t m = model;
+  wad_train_cfg_t cfg;
+  cfg.lr = kLr;
+  memcpy(cfg.class_w, classW, sizeof(cfg.class_w));
+  wad_train_cfg_t learnCfg = {0.01f, {1.0f, 1.0f, 1.0f, 1.0f}};
+  float pool[WAD_POOL_SIZE], x[WAD_NUM_FEATURES], xn[WAD_NUM_FEATURES], pr[WAD_NUM_CLASSES];
+  uint8_t payload[WAD_PAYLOAD_BUF];
+  volatile int sink = 0; /* stop the compiler from optimising the calls away */
+  int k = 0;
+
+  Serial.println("BENCH,name,n,min_us,mean_us,max_us,mean_cycles,micros_mean_us,stack_bytes");
+  /* inference: everything done for one live 1 s window */
+  benchRun("features", reps, [&] { wad_fx_compute_pool(&fx, pool); });
+  benchRun("select_normalise", reps, [&] { wad_fx_select(pool, x); wad_norm_apply(&norm, x, xn); });
+  benchRun("predict", reps, [&] { sink = wad_predict(&m, xn, pr); });
+  PerfStat win = benchRun("window_total", reps, [&] {
+    wad_fx_compute_pool(&fx, pool);
+    wad_fx_select(pool, x);
+    wad_norm_apply(&norm, x, xn);
+    sink = wad_predict(&m, xn, pr);
+  });
+  benchRun("eval_validation", slowReps, [&] {
+    for (int i = 0; i < WAD_TEST_N; i++) {
+      float v[WAD_NUM_FEATURES];
+      wad_norm_apply(&norm, wad_test_x[i], v);
+      sink = wad_predict(&m, v, nullptr);
+    }
+  });
+  printMemory("after_inference_bench", false);
+
+  /* training */
+  PerfStat step = benchRun("train_step", reps, [&] {
+    float v[WAD_NUM_FEATURES];
+    wad_norm_apply(&norm, wad_train_x[k], v);
+    wad_train_step(&m, &cfg, v, wad_train_y[k]);
+    k = (k + 1) % WAD_TRAIN_N;
+  });
+  benchRun("learn_example", reps, [&] {
+    for (int j = 0; j < kLearnSteps; j++) wad_train_step(&m, &learnCfg, xn, 1);
+  });
+  PerfStat epoch = benchRun("epoch", slowReps, [&] {
+    for (int i = 0; i < WAD_TRAIN_N; i++) {
+      float v[WAD_NUM_FEATURES];
+      wad_norm_apply(&norm, wad_train_x[i], v);
+      wad_train_step(&m, &cfg, v, wad_train_y[i]);
+    }
+  });
+  benchRun("fedavg_merge", reps, [&] { wad_fedavg_merge(&m, WAD_TRAIN_N, &model, WAD_TRAIN_N); });
+  benchRun("pack_payload", reps, [&] { packPayload(payload); });
+  printMemory("after_training_bench", false);
+
+  /* sensing: work done per incoming sample / PDM chunk */
+  benchRun("imu_push", reps, [&] {
+    wad_fx_push_imu(&fx, benchNoise(&r, 0.05f), benchNoise(&r, 0.05f), 1.0f + benchNoise(&r, 0.05f));
+  });
+  PerfStat aud = benchRun("audio_push_chunk", reps, [&] { wad_fx_push_audio(&fx, chunk, kPdmChunk); });
+  (void)sink;
+
+  Serial.print("Real-time budget: one window "); Serial.print(win.meanUs(), 1); Serial.print(" us = ");
+  Serial.print(100.0f * win.meanUs() / 250000.0f, 3); Serial.print(" % of the 250 ms hop; one PDM chunk ");
+  Serial.print(aud.meanUs(), 1); Serial.print(" us = ");
+  Serial.print(100.0f * aud.meanUs() / 16000.0f, 2); Serial.println(" % of its 16 ms");
+  Serial.print("Training: "); Serial.print(step.meanUs(), 1); Serial.print(" us per sample, one epoch of ");
+  Serial.print(WAD_TRAIN_N); Serial.print(" windows "); Serial.print(epoch.meanUs() / 1000.0f, 1);
+  Serial.println(" ms");
+  wad_fx_reset(&fx);
 }
 
 // ============================== commands ==================================
@@ -678,7 +921,8 @@ static void printHelp()
   Serial.println("  help                   this list");
   Serial.println("  status                 dataset, model and memory info");
   Serial.println("  train [epochs]         train on this board's dataset (default 40), then evaluate");
-  Serial.println("  eval                   accuracy + confusion matrix on the held-out test windows");
+  Serial.println("  eval                   accuracy + confusion matrix on the validation windows");
+  Serial.println("  eval test              same on the final test set (board A; use once, at the end)");
   Serial.println("  reset                  re-initialise the weights (same seed on both boards)");
   Serial.println("  infer [all]            live classification; prints changes ('all' = every window)");
   Serial.println("  learn <class>          during infer: teach the last event (background|open|close|knock)");
@@ -689,6 +933,8 @@ static void printHelp()
   Serial.println("  fed                    wait for board A to run federated training");
 #endif
   Serial.println("  weights                print the weight vector");
+  Serial.println("  bench [reps]           latency + stack of each stage (default 100 reps)");
+  Serial.println("  mem                    RAM: stack / heap peaks and the sketch's buffers");
   Serial.println();
 }
 
@@ -696,7 +942,13 @@ static void printStatus()
 {
   Serial.print("Board "); Serial.print((char)BOARD_ID);
   Serial.print(" | train windows "); Serial.print(WAD_TRAIN_N);
-  Serial.print(" | test windows "); Serial.println(WAD_TEST_N);
+  Serial.print(" | validation windows "); Serial.print(WAD_TEST_N);
+  Serial.print(" | final test windows ");
+#if WAD_HAS_FINAL
+  Serial.println(WAD_FINAL_N);
+#else
+  Serial.println("none");
+#endif
   Serial.print("Features:");
   for (int k = 0; k < WAD_NUM_FEATURES; k++) { Serial.print(' '); Serial.print(wad_feature_names[wad_selected_features[k]]); }
   Serial.println();
@@ -735,7 +987,10 @@ static void handleCommand(char *line)
   else if (!strcmp(cmd, "status")) printStatus();
   else if (!strcmp(cmd, "weights")) printWeights();
   else if (!strcmp(cmd, "reset")) { resetModel(); Serial.println("Weights re-initialised."); }
-  else if (!strcmp(cmd, "eval")) evaluate(true, nullptr);
+  else if (!strcmp(cmd, "eval")) {
+    if (!strcmp(arg, "test")) evaluateFinal();
+    else evaluate(true, nullptr);
+  }
   else if (!strcmp(cmd, "train")) {
     int epochs = n1 > 0 ? n1 : kDefaultEpochs;
     if (inferOn) stopInfer();
@@ -747,7 +1002,10 @@ static void handleCommand(char *line)
     Serial.print("Done in "); Serial.print((millis() - t0) / 1000.0f, 2); Serial.println(" s.");
     setRgb(false, false, false);
     evaluate(true, nullptr);
+    printMemory("after_train", false);
   }
+  else if (!strcmp(cmd, "bench")) runBench(n1);
+  else if (!strcmp(cmd, "mem")) printMemory("now", true);
   else if (!strcmp(cmd, "infer")) {
     if (!sensorsOk) Serial.println("Sensors failed to start; live inference unavailable.");
     else startInfer(!strcmp(arg, "all"));
@@ -800,6 +1058,7 @@ void setup()
   setRgb(true, false, true);
 
   Serial.begin(115200);
+  perfInit();
   uint32_t t0 = millis();
   while (!Serial && millis() - t0 < 4000) {} /* also runs without USB */
 
@@ -817,9 +1076,10 @@ void setup()
   if (!imuOk) Serial.println("WARNING: IMU init failed (check BOARD_REV) - live inference disabled");
   if (!pdmOk) Serial.println("WARNING: PDM microphone init failed - live inference disabled");
   printStatus();
-  Serial.print("Untrained model on the test set:");
+  Serial.print("Untrained model on the validation set:");
   float acc, f1 = evaluate(false, &acc);
   Serial.print("  acc "); Serial.print(acc, 3); Serial.print("  macro-F1 "); Serial.println(f1, 3);
+  printMemory("boot", false);
   printHelp();
   setRgb(false, false, false);
 }

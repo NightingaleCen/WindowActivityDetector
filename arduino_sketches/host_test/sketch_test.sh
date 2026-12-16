@@ -15,7 +15,7 @@ DUR=$(python3 -c "import wave;w=wave.open('$REC/audio.wav');print(w.getnframes()
 echo "=== 1. board A: train, then live inference on $(basename "$REC") (${DUR}s) ==="
 printf '0 train 40\n0.01 infer\n%s stop\n' "$DUR" > "$TMP/a_live.txt"
 ./sketch_sim_a --script "$TMP/a_live.txt" --rec "$REC" --max-s 1000 > "$TMP/a_live.log"
-grep -E "Test set|Done in|-> |stopped" "$TMP/a_live.log"
+grep -E "Validation set|FINAL test set|Done in|-> |stopped" "$TMP/a_live.log"
 echo "--- ground-truth labels (window t = end of the 1 s window; last 25% of this recording is held out) ---"
 tail -n +2 "$REC/labels.csv" | awk -F, '{printf "  %7.2f - %7.2f  %s\n", $1, $2, $3}'
 
@@ -28,8 +28,8 @@ BPID=$!
 sleep 0.5
 ./sketch_sim_a --script "$TMP/a.txt" --sock "$TMP/ble.sock" > "$TMP/a.log"
 wait $BPID
-echo "--- board A ---"; grep -E "^round|Connected|finished|Test set" "$TMP/a.log"
-echo "--- board B ---"; grep -E "^round|Connected|finished|Test set|idle" "$TMP/b.log"
+echo "--- board A ---"; grep -E "^round|Connected|finished|Validation set|FINAL test set" "$TMP/a.log"
+echo "--- board B ---"; grep -E "^round|Connected|finished|Validation set|idle" "$TMP/b.log"
 
 FA=$(grep -o "model [0-9a-f]\{8\}" "$TMP/a.log" | awk '{print $2}' | tr '\n' ' ')
 FB=$(grep -o "model [0-9a-f]\{8\}" "$TMP/b.log" | awk '{print $2}' | tr '\n' ' ')
