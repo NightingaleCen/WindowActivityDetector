@@ -9,8 +9,10 @@ arduino_sketches/
 │   ├── features.c/.h          streaming feature extractor (1.7 KB RAM)
 │   ├── train.c/.h             MLP, SGD step, local normaliser, FedAvg merge
 │   ├── ble_protocol.h         BLE message format between the boards
+│   ├── perf.h                 cycle counter, Mbed memory stats, stack probe, bench runner
 │   ├── wad_config.h           window size, chosen features, hidden units
-│   └── wad_dataset_a/b.h      generated: each board's train/test features
+│   ├── wad_dataset_a/b.h      generated: each board's train/validation features
+│   └── wad_final_a.h          generated (optional): board A's final test set
 ├── host_test/                 PC tests (make test / run / sketch-test / export)
 └── Data/                      recordings (git-ignored)
 ```
@@ -35,8 +37,9 @@ The board prints its dataset and model info, the score of the untrained model, a
 
 | Type | What happens |
 |---|---|
-| `train` | 40 epochs on the board's training windows (LED cyan). It prints loss and µs/step, then accuracy and a confusion matrix on the held-out test windows. Expect about 0.90 accuracy / 0.85 macro-F1 on board A. |
-| `eval` | runs the test-set evaluation again |
+| `train` | 40 epochs on the board's training windows (LED cyan). It prints loss and µs/step, then accuracy and a confusion matrix on the validation windows. Expect about 0.90 accuracy / 0.85 macro-F1 on board A. |
+| `eval` | runs the validation evaluation again |
+| `eval test` | the same on the final test set (board A, only if `wad_final_a.h` exists). Use it once, at the end. |
 | `infer` | live classification from the mic and accelerometer: one 1 s window every 0.25 s, with a majority vote over the last 3. It prints a line when the detected class changes, and the LED shows the class: **green = open, blue = close, red = knock, off = background**. `infer all` prints every window. |
 | `learn open` | right after you open the window during `infer`: trains on the window from the last 3 s that looked most like an event. The same works for `close`, `knock` and `background`. |
 | `stop` | ends `infer` |
@@ -54,10 +57,33 @@ Weights live in RAM, so a reset or power cycle starts from scratch. Type `train`
    `screen` doesn't show what you type, but the board echoes each command back as `> cmd`.
 3. On **board B** type `fed`. Its LED turns magenta while it waits.
 4. Within 30 s, on **board A** type `reset` and then `fed` (default 20 rounds × 2 local epochs; `fed 10 3` gives 10 rounds × 3 epochs).
-5. Each round, both boards print the global model's score on their own test set, followed by `model xxxxxxxx`. That fingerprint must be **the same on A and B** every round; matching fingerprints prove they hold an identical model.
+5. Each round, both boards print the global model's score on their own validation set, followed by `model xxxxxxxx`. That fingerprint must be **the same on A and B** every round; matching fingerprints prove they hold an identical model.
 6. Afterwards, `infer` on either board uses the federated model.
 
 How it works: A connects to B, sends its starting weights, and then each round both boards train locally. A pulls B's 272-byte weight vector in 18 BLE messages of 20 bytes each, averages it with its own weights (weighted by the number of training windows on each board), and sends the result back. Raw data and feature scaling never leave a board.
+
+### 5. Latency and memory measurements
+
+| Type | What it measures |
+|---|---|
+| `bench [reps]` | Min, mean and max time of every stage (default 100 reps; 3 for a full epoch or the full validation set). Inference stages: `features`, `select_normalise`, `predict`, `window_total` (all the work for one live window), `eval_validation`. Training stages: `train_step` (one sample), `learn_example`, `epoch`, `fedavg_merge`, `pack_payload`. Sensing stages: `imu_push`, `audio_push_chunk`. It also reports the peak stack used by one call of each stage. It trains a copy, so the model is not changed. |
+| `mem` | Peak stack of the `loop()` thread and of all threads, heap in use and peak (mostly the BLE stack), the size of each of the sketch's buffers, and the dataset size in Flash. |
+| `infer` → `stop` | Per-window compute time measured on the real sensor stream. |
+| `fed` | Board A: per round, time spent on local training, waiting for B, pulling B's model, merging and sending the global model, plus the number of BLE messages. Board B: its local training time per round. |
+| `learn <class>` | Time of the SGD steps for that example. |
+
+Timing uses the Cortex-M4 DWT cycle counter (64 MHz, 15.6 ns); each benchmark also times the whole batch with `micros()` as a cross-check (`micros_mean_us`). Memory figures come from Mbed OS's runtime statistics (the `mbed_nano` core is built with `MBED_ALL_STATS_ENABLED`). Static RAM and Flash in total are in the compiler output ("Global variables use …", "Sketch uses …"). Per-stage stack peaks can include up to ~200 bytes of interrupt frames, and timings include any interrupts (PDM, BLE) that arrive during a measurement.
+
+Measurement lines start with `BENCH,`, `MEM,`, `FED,` or `FEDB,`. `host/bench_log.py` sends commands, saves the serial log and appends those lines to CSV files in `data/bench/`. Close the Serial Monitor first, because the script needs the port. Run it from the repository root:
+
+```sh
+uv run python -m host.bench_log --port /dev/ttyACM0 --board A --cmd "bench 200" --cmd mem
+# FedAvg timing: start the listener on B first, then drive A
+uv run python -m host.bench_log --port /dev/ttyACM1 --board B --cmd fed --idle 0 --max-time 900
+uv run python -m host.bench_log --port /dev/ttyACM0 --board A --cmd reset --cmd "fed 20 2" --idle 60
+# or parse output copied from the Serial Monitor
+uv run python -m host.bench_log --from-log monitor.txt --board A
+```
 
 ### Troubleshooting
 - **`WARNING: IMU init failed`**: wrong `BOARD_REV` or a missing library.
@@ -88,7 +114,7 @@ make export        # regenerate window_fl/wad_dataset_{a,b}.h
 - **3 features**: `imu_log_peak`, `aud_log_rms_mean` and `aud_zcr`, chosen as the best of all 55 pairs and 165 triples of the 11-feature pool.
 - **Network**: 3 → 8 ReLU → 4 softmax, which is **68 parameters (272 bytes)**. Training is per-sample SGD with inverse-frequency class weights. Feature scaling (z-score) stays local to each board.
 
-Test macro-F1 for seeds 1/2/3 (board A = Peng + Diego, board B = Martijn + Alberto):
+Validation macro-F1 for seeds 1/2/3 (board A = Peng + Diego, board B = Martijn + Alberto):
 
 | model | board A | board B |
 |---|---|---|
@@ -97,4 +123,17 @@ Test macro-F1 for seeds 1/2/3 (board A = Peng + Diego, board B = Martijn + Alber
 | FedAvg A+B | 0.84 / 0.83 / 0.79 | 0.70 / 0.75 / 0.81 |
 | centralised | 0.82 / 0.82 / 0.81 | 0.77 / 0.80 / 0.78 |
 
-The features were selected using the test split, so these numbers are somewhat optimistic.
+The features and hyperparameters were selected on this split, so it is a validation set and these numbers are somewhat optimistic. The headers and the code still call it "test" (`WAD_TEST_N`, `wad_test_x`); the sketch and `sim_train` print it as "validation".
+
+## Final test set
+
+A clean estimate needs recordings that were never used for training, feature selection or tuning. Record new sessions on board A's window, label them in the host app and put them in `data/<folder>/` (for example `data/dataset_diego_test/`). Then, from `host_test/`:
+
+```sh
+make final-eval FINAL=dataset_diego_test     # PC: local A / local B / FedAvg / centralised, seeds 1-3
+make final-export FINAL=dataset_diego_test   # writes window_fl/wad_final_a.h for `eval test` on board A
+```
+
+Neither target needs the original recordings: train and validation windows are read back from `wad_dataset_a.h` / `wad_dataset_b.h` (`sim_train --headers`), which reproduces the table above exactly. The final windows are extracted with the same `features.c` as on the board and normalised with board A's training statistics. Every final-test window counts as board A's.
+
+Rules: freeze the configuration first, look at the final test once, and report validation and final-test numbers separately. Board B has no final test set unless someone records new sessions on its window. After `make final-export`, re-upload board A with `--clean` (the sketch includes `wad_final_a.h` only if it exists).

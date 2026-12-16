@@ -6,13 +6,22 @@
  *   1. slices every recording into 1.0 s windows with 0.25 s stride and labels
  *      them with the same overlap rule as host/data (OverlapLabelRule);
  *   2. streams each window through the wad_fx_* extractor;
- *   3. splits into train/test (whole recordings, or time-block for long ones);
+ *   3. splits into train/validation (whole recordings, or time-block for long
+ *      ones). The features and hyperparameters were chosen on this
+ *      validation split, so it is not a clean test (the exported headers and
+ *      the code still call it "test");
  *   4. simulates two boards ("clients" A and B) and compares
  *        - local-only training on each board,
  *        - federated averaging (FedAvg) between the two boards,
  *        - centralised training on the pooled data (upper bound);
  *   5. optionally dumps all pool features to CSV and exports per-board
  *      feature headers that the Arduino training sketch can compile in.
+ *
+ * Final test set (--final): recordings that were never used for training or
+ * tuning. All their windows belong to board A's window and are only scored
+ * once at the end. With --headers, train/validation windows come from the
+ * already exported wad_dataset_a.h / wad_dataset_b.h instead of recordings, so
+ * the original recordings are not needed.
  *
  * Usage: see `./sim_train --help`.
  */
@@ -208,7 +217,7 @@ static int label_window(const recording_t *r, double s, double e)
 /* ------------------------------------------------------------------------ */
 /* Window samples                                                           */
 /* ------------------------------------------------------------------------ */
-enum { SPLIT_TRAIN = 0, SPLIT_TEST = 1 };
+enum { SPLIT_TRAIN = 0, SPLIT_TEST = 1 /* validation */, SPLIT_FINAL = 2 };
 
 typedef struct {
     float pool[WAD_POOL_SIZE];
@@ -266,6 +275,8 @@ static int cmp_str(const void *a, const void *b)
 }
 
 /* Load every labelled recording of one collector directory. */
+static int g_force_split = -1; /* >= 0: every window of the next collector goes there */
+
 static void load_collector(const char *data_root, const char *name, int client, int collector)
 {
     char dir[1024];
@@ -310,7 +321,9 @@ static void load_collector(const char *data_root, const char *name, int client, 
             int label = label_window(&r, s, e);
             if (label < 0) continue;
             int split = rec_split;
-            if (long_rec) {
+            if (g_force_split >= 0) {
+                split = g_force_split;
+            } else if (long_rec) {
                 if (e <= cut) split = SPLIT_TRAIN;
                 else if (s >= cut + WINDOW_S) split = SPLIT_TEST; /* embargo gap */
                 else continue;
@@ -320,6 +333,77 @@ static void load_collector(const char *data_root, const char *name, int client, 
         free_recording(&r);
         free(names[i]);
     }
+}
+
+
+/* Load the train / validation windows of one board from an exported
+ * wad_dataset_<a|b>.h (same order as when it was exported, so training with
+ * the same seed reproduces the original run up to float printing precision). */
+static void load_header(const char *dir, int client, int collector)
+{
+    char path[1024], line[4096];
+    snprintf(path, sizeof path, "%s/wad_dataset_%c.h", dir, 'a' + client);
+    FILE *f = fopen(path, "r");
+    if (!f) die("cannot open", path);
+    if (g_n_recs == 0) { snprintf(g_rec_names[0], sizeof g_rec_names[0], "(header)"); g_n_recs = 1; }
+    size_t first[2] = {0, 0}, nx[2] = {0, 0}, ny[2] = {0, 0}, declared[2] = {0, 0};
+    int features = -1, mode = -1, is_y = 0; /* mode: split being read */
+    while (fgets(line, sizeof line, f)) {
+        unsigned long v;
+        if (sscanf(line, "#define WAD_DATASET_FEATURES %lu", &v) == 1) { features = (int)v; continue; }
+        if (sscanf(line, "#define WAD_TRAIN_N %lu", &v) == 1) { declared[0] = v; continue; }
+        if (sscanf(line, "#define WAD_TEST_N %lu", &v) == 1) { declared[1] = v; continue; }
+        if (strstr(line, "wad_train_x[")) { mode = 0; is_y = 0; continue; }
+        if (strstr(line, "wad_test_x[")) { mode = 1; is_y = 0; continue; }
+        if (strstr(line, "wad_train_y[")) { mode = 0; is_y = 1; }
+        else if (strstr(line, "wad_test_y[")) { mode = 1; is_y = 1; }
+        if (mode < 0) continue;
+        if (!is_y) {
+            const char *p = strchr(line, '{');
+            if (!p) { if (strstr(line, "};")) mode = -1; continue; }
+            if (features != WAD_NUM_FEATURES)
+                die("header was exported with a different feature set:", path);
+            if (g_n == g_cap) {
+                g_cap = g_cap ? g_cap * 2 : 4096;
+                g_samples = xrealloc(g_samples, g_cap * sizeof(sample_t));
+            }
+            sample_t *sm = &g_samples[g_n];
+            memset(sm, 0, sizeof *sm);
+            char *end;
+            p++;
+            for (int k = 0; k < WAD_NUM_FEATURES; k++) {
+                sm->x[k] = strtof(p, &end);
+                if (end == p) die("cannot parse a feature row in", path);
+                p = end;
+                while (*p == ',' || *p == 'f' || *p == ' ') p++;
+            }
+            sm->split = (int8_t)mode;
+            sm->client = (int8_t)client;
+            sm->collector = (int8_t)collector;
+            if (nx[mode] == 0) first[mode] = g_n;
+            nx[mode]++;
+            g_n++;
+        } else {
+            const char *p = strchr(line, '{');
+            p = p ? p + 1 : line;
+            for (;;) {
+                while (*p == ' ' || *p == ',' || *p == '\n' || *p == '\r') p++;
+                if (*p == '}' || !*p) break;
+                char *end;
+                long lab = strtol(p, &end, 10);
+                if (end == p) break;
+                if (ny[mode] >= nx[mode]) die("more labels than feature rows in", path);
+                if (lab < 0 || lab >= WAD_NUM_CLASSES) die("bad label in", path);
+                g_samples[first[mode] + ny[mode]++].label = (int8_t)lab;
+                p = end;
+            }
+            if (strstr(line, "};")) mode = -1;
+        }
+    }
+    fclose(f);
+    for (int sp = 0; sp < 2; sp++)
+        if (nx[sp] != declared[sp] || ny[sp] != declared[sp])
+            die("row / label counts do not match WAD_*_N in", path);
 }
 
 /* ------------------------------------------------------------------------ */
@@ -437,7 +521,8 @@ static void dump_csv(const char *path, char **collector_names)
     for (size_t i = 0; i < g_n; i++) {
         const sample_t *s = &g_samples[i];
         fprintf(f, "%s,%s,%c,%s,%.2f,%s", collector_names[(int)s->collector],
-                g_rec_names[s->rec], 'A' + s->client, s->split ? "test" : "train",
+                g_rec_names[s->rec], 'A' + s->client,
+                s->split == SPLIT_TRAIN ? "train" : s->split == SPLIT_TEST ? "test" : "final",
                 (double)s->start_s, CLASS_NAMES[(int)s->label]);
         for (int k = 0; k < WAD_POOL_SIZE; k++) fprintf(f, ",%.6g", (double)s->pool[k]);
         fprintf(f, "\n");
@@ -453,7 +538,7 @@ static void export_header(const char *dir, int client, const char *desc)
     snprintf(path, sizeof path, "%s/wad_dataset_%c.h", dir, 'a' + client);
     FILE *f = fopen(path, "w");
     if (!f) die("cannot write", path);
-    size_t n[2] = {0, 0};
+    size_t n[3] = {0, 0, 0};
     for (size_t i = 0; i < g_n; i++)
         if (g_samples[i].client == client) n[(int)g_samples[i].split]++;
     fprintf(f, "/* Auto-generated by host_test/sim_train --export. Do not edit.\n"
@@ -489,6 +574,46 @@ static void export_header(const char *dir, int client, const char *desc)
            (double)(n[0] + n[1]) * (WAD_NUM_FEATURES * 4 + 1) / 1024.0);
 }
 
+
+/* Board A's final test set: compiled into the sketch for `eval test` only. */
+static void export_final_header(const char *dir, const char *desc)
+{
+    char path[1024];
+    snprintf(path, sizeof path, "%s/wad_final_a.h", dir);
+    size_t n = 0;
+    for (size_t i = 0; i < g_n; i++) n += g_samples[i].split == SPLIT_FINAL;
+    if (!n) die("no final-test windows to export", NULL);
+    FILE *f = fopen(path, "w");
+    if (!f) die("cannot write", path);
+    fprintf(f, "/* Auto-generated by host_test/sim_train --export-final. Do not edit.\n"
+               " * Final test set of board A: %s\n"
+               " * Recordings never used for training or tuning: score them once, at the end.\n"
+               " * Features:", desc);
+    for (int k = 0; k < WAD_NUM_FEATURES; k++)
+        fprintf(f, " %s", wad_feature_names[wad_selected_features[k]]);
+    fprintf(f, "\n */\n#pragma once\n#include <stdint.h>\n\n");
+    fprintf(f, "#define WAD_FINAL_FEATURES %d\n#define WAD_FINAL_N %zu\n", WAD_NUM_FEATURES, n);
+    fprintf(f, "static const float wad_final_x[%zu][%d] = {\n", n, WAD_NUM_FEATURES);
+    for (size_t i = 0; i < g_n; i++) {
+        const sample_t *s = &g_samples[i];
+        if (s->split != SPLIT_FINAL) continue;
+        fprintf(f, "  {");
+        for (int k = 0; k < WAD_NUM_FEATURES; k++) fprintf(f, "%s%#.7gf", k ? ", " : "", (double)s->x[k]);
+        fprintf(f, "},\n");
+    }
+    fprintf(f, "};\nstatic const uint8_t wad_final_y[%zu] = {", n);
+    size_t col = 0;
+    for (size_t i = 0; i < g_n; i++) {
+        const sample_t *s = &g_samples[i];
+        if (s->split != SPLIT_FINAL) continue;
+        fprintf(f, "%s%d,", (col++ % 40) ? "" : "\n  ", s->label);
+    }
+    fprintf(f, "\n};\n");
+    fclose(f);
+    printf("Wrote %s (%zu final-test windows, %.1f KB flash)\n", path, n,
+           (double)n * (WAD_NUM_FEATURES * 4 + 1) / 1024.0);
+}
+
 /* ------------------------------------------------------------------------ */
 /* main                                                                     */
 /* ------------------------------------------------------------------------ */
@@ -505,6 +630,10 @@ static void usage(void)
            "  --seed N            PRNG seed (default 1)\n"
            "  --dump FILE.csv     write all pool features per window\n"
            "  --export DIR        write wad_dataset_a.h / wad_dataset_b.h\n"
+           "  --headers DIR       take train/validation windows from DIR/wad_dataset_{a,b}.h\n"
+           "                      instead of recordings (no --a/--b/--dump/--export)\n"
+           "  --final LIST        collectors under --data that form board A's final test set\n"
+           "  --export-final DIR  write DIR/wad_final_a.h from the --final windows\n"
            "  --quiet             only print the summary table\n");
 }
 
@@ -514,6 +643,8 @@ int main(int argc, char **argv)
     char list_a[512] = "dataset_peng,dataset_diego";
     char list_b[512] = "dataset_martijn,dataset_alberto";
     const char *dump = NULL, *export_dir = NULL;
+    const char *headers_dir = NULL, *export_final_dir = NULL;
+    char list_final[512] = "";
     int quiet = 0;
     opts_t o = {.epochs = 40, .rounds = 20, .local_epochs = 2, .lr = 0.02f,
                 .lr_decay = 0.05f, .seed = 1};
@@ -532,6 +663,9 @@ int main(int argc, char **argv)
         else if (ARG("--seed")) o.seed = (uint32_t)atoi(v);
         else if (ARG("--dump")) dump = v;
         else if (ARG("--export")) export_dir = v;
+        else if (ARG("--headers")) headers_dir = v;
+        else if (ARG("--final")) snprintf(list_final, sizeof list_final, "%s", v);
+        else if (ARG("--export-final")) export_final_dir = v;
         else if (!strcmp(a, "--quiet")) quiet = 1;
         else { usage(); return strcmp(a, "--help") ? 1 : 0; }
 #undef ARG
@@ -542,16 +676,39 @@ int main(int argc, char **argv)
     int n_coll = 0;
     char *lists[2] = {list_a, list_b};
     clock_t t0 = clock();
-    for (int c = 0; c < 2; c++) {
+    if (headers_dir) {
+        if (dump || export_dir) die("--dump / --export need the recordings, not --headers", NULL);
+        for (int c = 0; c < 2; c++) {
+            snprintf(lists[c], 512, "%s/wad_dataset_%c.h", headers_dir, 'a' + c);
+            collector_names[n_coll] = strdup(lists[c]);
+            load_header(headers_dir, c, n_coll);
+            n_coll++;
+        }
+    } else {
+        for (int c = 0; c < 2; c++) {
+            char tmp[512];
+            snprintf(tmp, sizeof tmp, "%s", lists[c]);
+            for (char *tok = strtok(tmp, ","); tok; tok = strtok(NULL, ",")) {
+                if (n_coll >= MAX_COLLECTORS) die("too many collectors", NULL);
+                collector_names[n_coll] = strdup(tok);
+                load_collector(data_root, tok, c, n_coll);
+                n_coll++;
+            }
+        }
+    }
+    if (list_final[0]) { /* board A's window, never trained or tuned on */
         char tmp[512];
-        snprintf(tmp, sizeof tmp, "%s", lists[c]);
+        snprintf(tmp, sizeof tmp, "%s", list_final);
+        g_force_split = SPLIT_FINAL;
         for (char *tok = strtok(tmp, ","); tok; tok = strtok(NULL, ",")) {
             if (n_coll >= MAX_COLLECTORS) die("too many collectors", NULL);
             collector_names[n_coll] = strdup(tok);
-            load_collector(data_root, tok, c, n_coll);
+            load_collector(data_root, tok, 0, n_coll);
             n_coll++;
         }
+        g_force_split = -1;
     }
+    if (export_final_dir && !list_final[0]) die("--export-final needs --final", NULL);
     double t_load = (double)(clock() - t0) / CLOCKS_PER_SEC;
 
     printf("Model: %d features [", WAD_NUM_FEATURES);
@@ -562,18 +719,22 @@ int main(int argc, char **argv)
     printf("Extractor state: %zu bytes RAM | loaded %d recordings, %zu windows in %.1fs\n\n",
            sizeof(wad_fx_t), g_n_recs, g_n, t_load);
 
-    printf("%-6s %-34s %6s %6s   background/open/close/knock (train)\n", "board", "collectors",
-           "train", "test");
+    printf("%-6s %-34s %6s %6s %6s   background/open/close/knock (train | final)\n", "board",
+           "collectors", "train", "val", "final");
     for (int c = 0; c < 2; c++) {
-        uint32_t cnt[2] = {0, 0}, per[WAD_NUM_CLASSES] = {0};
+        uint32_t cnt[3] = {0, 0, 0}, per[WAD_NUM_CLASSES] = {0}, perf[WAD_NUM_CLASSES] = {0};
         for (size_t i = 0; i < g_n; i++)
             if (g_samples[i].client == c) {
                 cnt[(int)g_samples[i].split]++;
                 if (g_samples[i].split == SPLIT_TRAIN) per[(int)g_samples[i].label]++;
+                if (g_samples[i].split == SPLIT_FINAL) perf[(int)g_samples[i].label]++;
             }
-        printf("%-6c %-34s %6u %6u   %u/%u/%u/%u\n", 'A' + c, lists[c], cnt[0], cnt[1], per[0],
-               per[1], per[2], per[3]);
+        printf("%-6c %-34s %6u %6u %6u   %u/%u/%u/%u", 'A' + c, lists[c], cnt[0], cnt[1], cnt[2],
+               per[0], per[1], per[2], per[3]);
+        if (cnt[2]) printf(" | %u/%u/%u/%u", perf[0], perf[1], perf[2], perf[3]);
+        printf("\n");
     }
+    if (list_final[0]) printf("final test set (board A): %s\n", list_final);
     printf("\n");
 
     if (dump) dump_csv(dump, collector_names);
@@ -581,6 +742,7 @@ int main(int argc, char **argv)
         export_header(export_dir, 0, list_a);
         export_header(export_dir, 1, list_b);
     }
+    if (export_final_dir) export_final_header(export_final_dir, list_final);
 
     /* ---- per-board train/test index sets and local normalisers ------- */
     uint32_t *tr[2], *te[2], *pooled = xrealloc(NULL, g_n * sizeof(uint32_t));
@@ -635,7 +797,7 @@ int main(int argc, char **argv)
                 evaluate(&global, &norm[1], te[1], nte[1], &cb);
                 metrics(&ca, &aa, &fa);
                 metrics(&cb, &ab, &fb);
-                printf("FedAvg round %2d: test macro-F1  A %.3f  B %.3f\n", r + 1, fa, fb);
+                printf("FedAvg round %2d: validation macro-F1  A %.3f  B %.3f\n", r + 1, fa, fb);
             }
         }
         model[FEDAVG] = global;
@@ -656,20 +818,20 @@ int main(int argc, char **argv)
 
     /* ---- report ------------------------------------------------------ */
     if (!quiet) {
-        printf("\n=== Confusion matrices (test windows) ===\n");
+        printf("\n=== Confusion matrices (validation windows) ===\n");
         for (int e = 0; e < N_EXP; e++) {
             printf("[%s]\n", exp_names[e]);
             for (int c = 0; c < 2; c++) {
                 confusion_t cm;
                 char title[64];
                 evaluate(&model[e], &norm[c], te[c], nte[c], &cm);
-                snprintf(title, sizeof title, "test on board %c", 'A' + c);
+                snprintf(title, sizeof title, "validation on board %c", 'A' + c);
                 print_cm(title, &cm);
             }
         }
     }
 
-    printf("\n=== Summary: test accuracy / macro-F1 per board ===\n");
+    printf("\n=== Summary (seed %u): validation accuracy / macro-F1 per board ===\n", o.seed);
     printf("%-18s %16s %16s\n", "model", "board A", "board B");
     for (int e = 0; e < N_EXP; e++) {
         printf("%-18s", exp_names[e]);
@@ -681,6 +843,29 @@ int main(int argc, char **argv)
             printf("      %.3f/%.3f", acc, f1);
         }
         printf("\n");
+    }
+
+    /* ---- final test: board A's window, scored once ------------------- */
+    uint32_t *fi = xrealloc(NULL, g_n * sizeof(uint32_t));
+    size_t nfi = select_idx(1 << 0, SPLIT_FINAL, fi);
+    if (nfi) {
+        if (!quiet) {
+            printf("\n=== Confusion matrices (final test, board A window, %zu windows) ===\n", nfi);
+            for (int e = 0; e < N_EXP; e++) {
+                confusion_t cm;
+                evaluate(&model[e], &norm[0], fi, nfi, &cm);
+                print_cm(exp_names[e], &cm);
+            }
+        }
+        printf("\n=== FINAL TEST (seed %u, board A window, %zu windows): accuracy / macro-F1 ===\n",
+               o.seed, nfi);
+        for (int e = 0; e < N_EXP; e++) {
+            confusion_t cm;
+            double acc, f1;
+            evaluate(&model[e], &norm[0], fi, nfi, &cm);
+            metrics(&cm, &acc, &f1);
+            printf("%-18s      %.3f/%.3f\n", exp_names[e], acc, f1);
+        }
     }
     return 0;
 }
