@@ -1,30 +1,4 @@
-/*
- * sim_train.c - PC test harness for the on-device training code.
- *
- * Runs the exact same features.c / train.c that go on the Arduino, on the
- * recorded dataset (audio.wav + imu.csv + labels.csv per recording):
- *   1. slices every recording into 1.0 s windows with 0.25 s stride and labels
- *      them with the same overlap rule as host/data (OverlapLabelRule);
- *   2. streams each window through the wad_fx_* extractor;
- *   3. splits into train/validation (whole recordings, or time-block for long
- *      ones). The features and hyperparameters were chosen on this
- *      validation split, so it is not a clean test (the exported headers and
- *      the code still call it "test");
- *   4. simulates two boards ("clients" A and B) and compares
- *        - local-only training on each board,
- *        - federated averaging (FedAvg) between the two boards,
- *        - centralised training on the pooled data (upper bound);
- *   5. optionally dumps all pool features to CSV and exports per-board
- *      feature headers that the Arduino training sketch can compile in.
- *
- * Final test set (--final): recordings that were never used for training or
- * tuning. All their windows belong to board A's window and are only scored
- * once at the end. With --headers, train/validation windows come from the
- * already exported wad_dataset_a.h / wad_dataset_b.h instead of recordings, so
- * the original recordings are not needed.
- *
- * Usage: see `./sim_train --help`.
- */
+/* PC simulation and dataset export harness for features.c / train.c. See `./sim_train --help`. */
 #include <ctype.h>
 #include <dirent.h>
 #include <math.h>
@@ -37,9 +11,6 @@
 #include "../window_fl/features.h"
 #include "../window_fl/train.h"
 
-/* ------------------------------------------------------------------------ */
-/* Small utilities                                                          */
-/* ------------------------------------------------------------------------ */
 #define MAX_COLLECTORS 16
 #define MAX_RECORDINGS 1024
 #define MAX_INTERVALS 256
@@ -70,9 +41,6 @@ static int file_exists(const char *path)
     return stat(path, &st) == 0;
 }
 
-/* ------------------------------------------------------------------------ */
-/* Recording loading                                                        */
-/* ------------------------------------------------------------------------ */
 typedef struct { double start, end; int label; } interval_t;
 
 typedef struct {
@@ -190,10 +158,7 @@ static void load_imu(const char *dir, recording_t *r)
     fclose(f);
 }
 
-/* ------------------------------------------------------------------------ */
-/* Window labelling (port of host/data OverlapLabelRule defaults)           */
-/* ------------------------------------------------------------------------ */
-/* Returns class id, or -1 if the window must be dropped. */
+/* Returns class id, or -1 if the window is dropped (matches OverlapLabelRule). */
 static int label_window(const recording_t *r, double s, double e)
 {
     double ov[LBL_COUNT] = {0}, cov[LBL_COUNT] = {0};
@@ -214,9 +179,6 @@ static int label_window(const recording_t *r, double s, double e)
     return -1; /* ambiguous partial overlap */
 }
 
-/* ------------------------------------------------------------------------ */
-/* Window samples                                                           */
-/* ------------------------------------------------------------------------ */
 enum { SPLIT_TRAIN = 0, SPLIT_TEST = 1 /* validation */, SPLIT_FINAL = 2 };
 
 typedef struct {
@@ -406,9 +368,6 @@ static void load_header(const char *dir, int client, int collector)
             die("row / label counts do not match WAD_*_N in", path);
 }
 
-/* ------------------------------------------------------------------------ */
-/* Training / evaluation                                                    */
-/* ------------------------------------------------------------------------ */
 typedef struct {
     int epochs, rounds, local_epochs;
     float lr, lr_decay;
@@ -508,9 +467,6 @@ static void print_cm(const char *title, const confusion_t *cm)
     }
 }
 
-/* ------------------------------------------------------------------------ */
-/* Exports                                                                  */
-/* ------------------------------------------------------------------------ */
 static void dump_csv(const char *path, char **collector_names)
 {
     FILE *f = fopen(path, "w");
@@ -614,9 +570,6 @@ static void export_final_header(const char *dir, const char *desc)
            (double)n * (WAD_NUM_FEATURES * 4 + 1) / 1024.0);
 }
 
-/* ------------------------------------------------------------------------ */
-/* main                                                                     */
-/* ------------------------------------------------------------------------ */
 static void usage(void)
 {
     printf("usage: sim_train [options]\n"
@@ -671,7 +624,6 @@ int main(int argc, char **argv)
 #undef ARG
     }
 
-    /* ---- load data -------------------------------------------------- */
     char *collector_names[MAX_COLLECTORS];
     int n_coll = 0;
     char *lists[2] = {list_a, list_b};
@@ -744,7 +696,6 @@ int main(int argc, char **argv)
     }
     if (export_final_dir) export_final_header(export_final_dir, list_final);
 
-    /* ---- per-board train/test index sets and local normalisers ------- */
     uint32_t *tr[2], *te[2], *pooled = xrealloc(NULL, g_n * sizeof(uint32_t));
     size_t ntr[2], nte[2];
     wad_norm_t norm[2];
@@ -816,7 +767,6 @@ int main(int argc, char **argv)
         train_epochs(&model[CENTRAL], norm, pooled, np, cwp, o.epochs, 0, &o, &rng);
     }
 
-    /* ---- report ------------------------------------------------------ */
     if (!quiet) {
         printf("\n=== Confusion matrices (validation windows) ===\n");
         for (int e = 0; e < N_EXP; e++) {
@@ -845,7 +795,6 @@ int main(int argc, char **argv)
         printf("\n");
     }
 
-    /* ---- final test: board A's window, scored once ------------------- */
     uint32_t *fi = xrealloc(NULL, g_n * sizeof(uint32_t));
     size_t nfi = select_idx(1 << 0, SPLIT_FINAL, fi);
     if (nfi) {
