@@ -6,8 +6,6 @@ dependencies = [
     "gradio>=6.32.0",
     "ipykernel>=7.4.0",
     "jupyter>=1.1.1",
-    "jupyter-collaboration>=5.0.4",
-    "jupyter-mcp-tools>=0.1.8",
     "nbformat>=5.11.1",
     "numpy>=2.4.6",
     "pandas",

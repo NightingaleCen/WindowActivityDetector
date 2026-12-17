@@ -1,32 +1,11 @@
-/*
- * window_fl.ino - Window Activity Detector for the Arduino Nano 33 BLE Sense
- *
- *   - trains a tiny MLP on this board's window dataset (wad_dataset_a/b.h)
- *   - classifies live 1 s windows from the PDM mic + accelerometer
- *   - learns from new live examples you label over Serial
- *   - federated averaging (FedAvg) with a second board over BLE
- *   - latency and memory measurements (`bench`, `mem`, per-round FedAvg timing)
- *
- * Everything is driven by text commands in the Serial Monitor (115200 baud,
- * line ending "Newline"). Type `help` to list them.
- *
- * Flash the SAME sketch on both boards, only changing BOARD_ID:
- *   'A' -> uses wad_dataset_a.h, BLE central, aggregates the models
- *   'B' -> uses wad_dataset_b.h, BLE peripheral
- *
- * Libraries (Library Manager): ArduinoBLE, plus Arduino_LSM9DS1 (Rev1) or
- * Arduino_BMI270_BMM150 (Rev2). PDM ships with the "Arduino Mbed OS Nano
- * Boards" core.
- */
+/* Window Activity Detector sketch for Arduino Nano 33 BLE Sense (Serial: 115200 baud, Newline). */
 
-// ============================ per-board settings ===========================
 #ifndef BOARD_ID
 #define BOARD_ID 'A' /* 'A' or 'B' */
 #endif
 #ifndef BOARD_REV
-#define BOARD_REV 1  /* 1 = LSM9DS1 IMU (same as the data capture), 2 = BMI270 */
+#define BOARD_REV 1 /* 1 = LSM9DS1, 2 = BMI270 */
 #endif
-// ===========================================================================
 
 #if BOARD_REV == 1
 #include <Arduino_LSM9DS1.h>
@@ -68,7 +47,6 @@ static_assert(WAD_FINAL_FEATURES == WAD_NUM_FEATURES,
 #define WAD_HAS_FINAL 0
 #endif
 
-// ------------------------------- training ---------------------------------
 static constexpr float kLr = 0.02f;      /* same as host_test/sim_train */
 static constexpr float kLrDecay = 0.05f;
 static constexpr uint32_t kSeed = 1;     /* identical init on both boards */
@@ -88,7 +66,6 @@ static uint32_t rng = 0x1234567u;
 static int epochsDone = 0; /* drives the learning-rate decay */
 static uint32_t liveLearned = 0;
 
-// ------------------------------ live sensing ------------------------------
 static constexpr int kPdmChunk = 256;                 /* 16 ms */
 static constexpr uint32_t kSlots = 16;                /* 256 ms buffer, power of 2 */
 static constexpr uint32_t kHopSamples = WAD_AUDIO_RATE_HZ / 4; /* classify every 0.25 s */
@@ -111,7 +88,6 @@ static uint32_t recentWin[kRecent];
 static int recentHead = 0, recentCount = 0;
 static PerfStat liveStat; /* per-window compute time during `infer` */
 
-// --------------------------------- BLE ------------------------------------
 static BLEService wadService(WAD_SVC_UUID);
 static BLECharacteristic a2bChar(WAD_A2B_UUID, BLEWrite, sizeof(WadMsg), true);
 static BLECharacteristic b2aChar(WAD_B2A_UUID, BLERead, sizeof(WadMsg), true);
@@ -126,7 +102,6 @@ static uint8_t pendingRound = 0, pendingEpochs = 0;
 static uint32_t lastLocalTrainMs = 0;            /* board B: local training time of the round */
 static uint32_t bleMsgsSent = 0, bleMsgsRead = 0; /* board A: 20-byte messages, all rounds */
 
-// =============================== helpers ==================================
 static void setRgb(bool r, bool g, bool b)
 {
   digitalWrite(LEDR, r ? LOW : HIGH); /* the RGB LED is active-low */
@@ -177,7 +152,6 @@ static void printProbs(const float *pr)
   }
 }
 
-// ============================ memory report ===============================
 /* prints MEM,<phase>,<item>,<bytes> (host/bench_log.py picks these up) */
 static void memLine(const char *phase, const char *item, uint32_t bytes)
 {
@@ -219,7 +193,6 @@ static void printMemory(const char *phase, bool withStatic)
   }
 }
 
-// ============================ training / eval =============================
 static void fitNormaliser()
 {
   uint32_t counts[WAD_NUM_CLASSES] = {0};
@@ -331,7 +304,6 @@ static void evaluateFinal()
 #endif
 }
 
-// ============================== live sensing ==============================
 static void onPDMdata()
 {
   int avail = PDM.available();
@@ -492,7 +464,6 @@ static void learnLive(int label)
   Serial.print("  ("); Serial.print(dc / kCyclesPerUs, 1); Serial.println(" us)");
 }
 
-// ======================= federated averaging over BLE ======================
 static bool ensureBle()
 {
   if (bleStarted) return true;
@@ -510,7 +481,7 @@ static void packPayload(uint8_t *buf)
   memcpy(buf, &p, sizeof(p));
 }
 
-/* ---- board B: peripheral ------------------------------------------------ */
+/* board B: peripheral */
 static void setState(uint8_t round, uint8_t state)
 {
   WadMsg m = {};
@@ -621,7 +592,7 @@ static void serviceFedPeripheral()
   }
 }
 
-/* ---- board A: central + aggregator -------------------------------------- */
+/* board A: central + aggregator */
 static bool sendMsg(BLECharacteristic &ch, const WadMsg &m)
 {
   bleMsgsSent++;
@@ -817,7 +788,6 @@ static bool fetchRemote(BLECharacteristic &a2b, BLECharacteristic &b2a, uint8_t 
   setRgb(false, false, false);
 }
 
-// ============================== benchmark =================================
 static float benchNoise(uint32_t *r, float amp)
 {
   return amp * (2.0f * ((float)(wad_rand(r) >> 8) / 16777216.0f) - 1.0f);
@@ -913,7 +883,6 @@ static void runBench(int reps)
   wad_fx_reset(&fx);
 }
 
-// ============================== commands ==================================
 static void printHelp()
 {
   Serial.println();
@@ -1049,7 +1018,6 @@ static void pollSerial()
   }
 }
 
-// ============================ setup / loop ================================
 void setup()
 {
   pinMode(LEDR, OUTPUT);

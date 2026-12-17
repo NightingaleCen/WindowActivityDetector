@@ -74,14 +74,7 @@ def labels_csv_path(recording_dir: str | Path) -> Path:
 
 
 def load_labels(recording_dir: str | Path) -> tuple[LabelStatus, list[LabelInterval]]:
-    """Load labels.csv from a recording folder.
-
-    Returns:
-        (status, intervals) where status is:
-        - "unlabeled": labels.csv does not exist
-        - "background_only": labels.csv exists with header only (0 intervals)
-        - "labeled": labels.csv exists with >= 1 intervals
-    """
+    """Load labels.csv; status is 'unlabeled', 'background_only', or 'labeled'."""
     path = labels_csv_path(recording_dir)
     if not path.exists():
         return "unlabeled", []
@@ -110,7 +103,6 @@ def load_labels(recording_dir: str | Path) -> tuple[LabelStatus, list[LabelInter
 
 
 def get_label_status(recording_dir: str | Path) -> LabelStatus:
-    """Fast check of a recording's label status."""
     status, _ = load_labels(recording_dir)
     return status
 

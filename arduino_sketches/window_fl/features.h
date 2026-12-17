@@ -1,14 +1,4 @@
-/*
- * features.h - Streaming feature extraction for 1 s audio + IMU windows.
- *
- * Mirrors the time-domain features of notebooks/feature_study.ipynb, but in a
- * streaming form suitable for the Nano 33 BLE Sense:
- *   - audio is reduced on the fly to one RMS/ZCR value per 32 ms frame, so no
- *     raw PCM is buffered (31 frames = 1 s window, ~250 bytes);
- *   - accelerometer samples are kept in a 120-sample ring (1 s, ~1.4 KB).
- * Feed samples with wad_fx_push_*() and call wad_fx_compute_pool() whenever a
- * window should be classified (e.g. every 0.25 s for a sliding window).
- */
+/* Streaming feature extraction for 1 s audio + IMU windows. */
 #ifndef WAD_FEATURES_H
 #define WAD_FEATURES_H
 
@@ -57,13 +47,8 @@ void wad_fx_reset(wad_fx_t *fx);
 void wad_fx_push_imu(wad_fx_t *fx, float ax_g, float ay_g, float az_g);
 void wad_fx_push_audio(wad_fx_t *fx, const int16_t *samples, uint32_t n);
 
-/* Non-zero once a full 1 s window of both sensors has been seen. */
 int wad_fx_ready(const wad_fx_t *fx);
-
-/* Compute the full candidate pool from the current window contents. */
 void wad_fx_compute_pool(const wad_fx_t *fx, float pool[WAD_POOL_SIZE]);
-
-/* Pick the WAD_NUM_FEATURES model inputs out of the pool. */
 void wad_fx_select(const float pool[WAD_POOL_SIZE], float x[WAD_NUM_FEATURES]);
 
 #ifdef __cplusplus

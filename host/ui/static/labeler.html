@@ -814,7 +814,7 @@
           <span class="time-readout" id="time-readout">0.00 / 0.00 s</span>
         </div>
 
-        <!-- Synchronized Signal Plot + Zero-Lag HTML Overlay -->
+        <!-- Signal Plot & Overlay -->
         <div class="card plot-card">
           <div class="plot-hint">
             <span>Tip: Drag horizontally to label · Drag left/right edges of any box to resize · Double-click box tag to play · Unlabeled = <strong>background</strong></span>
@@ -958,10 +958,6 @@
     return round3(Math.max(0, Math.min(dur, t)));
   }
 
-  /* ------------------------------------------------------------------
-   * Class Controls & Top Stats
-   * ------------------------------------------------------------------ */
-
   function buildClassControls() {
     const picker = $("class-picker");
     picker.innerHTML = "";
@@ -1058,10 +1054,6 @@
     }
     return `<span class="badge badge-unlabeled">unlabeled</span>`;
   }
-
-  /* ------------------------------------------------------------------
-   * Sidebar Recording List
-   * ------------------------------------------------------------------ */
 
   function renderRecordingList() {
     const listEl = $("rec-list");
@@ -1189,10 +1181,6 @@
     }
   }
 
-  /* ------------------------------------------------------------------
-   * Loading a Recording (with AbortController to prevent race conditions)
-   * ------------------------------------------------------------------ */
-
   async function selectRecording(relPath) {
     stopAudio();
     if (state.loadAbort) {
@@ -1259,10 +1247,6 @@
     $("hdr-rates").textContent =
       `${rec.duration_s.toFixed(2)} s · Audio ${Math.round(counts.effective_audio_hz || 0)} Hz · IMU ${(counts.effective_imu_hz || 0).toFixed(1)} Hz`;
   }
-
-  /* ------------------------------------------------------------------
-   * Plotly Signal Rendering (Static Traces Only — Zero Shapes/Annotations)
-   * ------------------------------------------------------------------ */
 
   function getPlotGeom() {
     const plotEl = $("plot");
@@ -1412,7 +1396,7 @@
       template: "plotly_white",
       height: Math.max(440, nPanels * 165),
       margin: { l: 56, r: 18, t: 24, b: 38 },
-      hovermode: false, // Eliminates 65k-cell hover lag; handled by 0.01ms HTML crosshair
+      hovermode: false, // handled by HTML crosshair overlay
       dragmode: plotlyDragMode,
       uirevision: resetZoom ? `${rec.rel_path}_${Date.now()}` : rec.rel_path,
       showlegend: true,
@@ -1506,7 +1490,7 @@
     const plotEl = $("plot");
     Plotly.react(plotEl, traces, layout, {
       responsive: true,
-      displayModeBar: false, // Single unified toolbar — zero conflicts
+      displayModeBar: false,
       doubleClick: "reset",
     }).then(() => {
       renderOverlayBoxes();
@@ -1538,10 +1522,6 @@
       }
     }
   }
-
-  /* ------------------------------------------------------------------
-   * Unified Tool Mode & Fast X-Axis Zoom Controls
-   * ------------------------------------------------------------------ */
 
   function setToolMode(mode) {
     state.toolMode = mode;
@@ -1585,10 +1565,6 @@
     }
     Plotly.relayout(plotEl, update);
   }
-
-  /* ------------------------------------------------------------------
-   * Overlay Pointer Interactions: Drag-to-Create, Drag-to-Resize, Crosshair
-   * ------------------------------------------------------------------ */
 
   function clientXToTime(clientX) {
     const g = getPlotGeom();
@@ -1674,7 +1650,6 @@
       } else {
         iv.end_s = round3(Math.max(t, iv.start_s + MIN_INTERVAL_S));
       }
-      // Instant 60fps CSS update of the single box being resized
       const g = getPlotGeom();
       const box = $("ov-boxes").querySelector(`.ov-box[data-idx="${state.drag.idx}"]`);
       if (g && box) {
@@ -1754,10 +1729,6 @@
     $("ov-draft-label").textContent = `${state.activeClass}  ${t0.toFixed(2)}–${t1.toFixed(2)}s (${(t1 - t0).toFixed(2)}s)`;
   }
 
-  /* ------------------------------------------------------------------
-   * Interval Selection & Serialized Save Queue (Zero Races, Zero Focus Loss)
-   * ------------------------------------------------------------------ */
-
   function selectInterval(idx) {
     if (state.selectedIdx === idx) return;
     state.selectedIdx = idx;
@@ -1815,7 +1786,6 @@
         }),
       });
 
-      // Patch sidebar & stats locally (no full disk rescan!)
       patchSidebarItem(job.path, res.status, res.summary, res.counts);
 
       // Only apply to active stage if user is still on the same recording
@@ -1873,10 +1843,6 @@
     }
   }
 
-  /* ------------------------------------------------------------------
-   * Intervals Table (Debounced Edits, Preserves Focus)
-   * ------------------------------------------------------------------ */
-
   function syncTableRowValues(idx) {
     const iv = state.intervals[idx];
     if (!iv) return;
@@ -1899,7 +1865,7 @@
       if (!iv || iv.end_s <= iv.start_s) return;
       queuePersistIntervals(state.intervals, {
         selectTarget: { ...iv },
-        rebuildTable: false, // Keep input focus!
+        rebuildTable: false,
       });
     }, 280);
   }
@@ -1943,7 +1909,6 @@
 
       const col = state.colors[iv.label] || { line: "#64748b" };
 
-      // Class cell
       const tdCls = document.createElement("td");
       const clsSel = document.createElement("select");
       clsSel.style.borderLeft = `4px solid ${col.line}`;
@@ -1964,7 +1929,6 @@
       });
       tdCls.appendChild(clsSel);
 
-      // Start cell
       const tdStart = document.createElement("td");
       const inpStart = document.createElement("input");
       inpStart.type = "number";
@@ -1983,7 +1947,6 @@
       });
       tdStart.appendChild(inpStart);
 
-      // End cell
       const tdEnd = document.createElement("td");
       const inpEnd = document.createElement("input");
       inpEnd.type = "number";
@@ -2002,12 +1965,10 @@
       });
       tdEnd.appendChild(inpEnd);
 
-      // Duration cell
       const tdDur = document.createElement("td");
       tdDur.className = "iv-dur";
       tdDur.textContent = `${(iv.end_s - iv.start_s).toFixed(2)}s`;
 
-      // Note cell
       const tdNote = document.createElement("td");
       const inpNote = document.createElement("input");
       inpNote.type = "text";
@@ -2021,7 +1982,6 @@
       });
       tdNote.appendChild(inpNote);
 
-      // Actions cell
       const tdAct = document.createElement("td");
       tdAct.style.whiteSpace = "nowrap";
       const playBtn = document.createElement("button");
@@ -2058,10 +2018,6 @@
     box.innerHTML = "";
     box.appendChild(table);
   }
-
-  /* ------------------------------------------------------------------
-   * Audio Playback & 60 FPS Zero-Cost Playhead
-   * ------------------------------------------------------------------ */
 
   function setupAudio(rec) {
     const audio = $("audio-el");
@@ -2121,10 +2077,6 @@
     }
   }
 
-  /* ------------------------------------------------------------------
-   * Navigation & Permanent Deletion
-   * ------------------------------------------------------------------ */
-
   function navigateRelative(delta) {
     if (state.recordings.length === 0) return;
     const idx = state.recordings.findIndex((r) => r.rel_path === state.activePath);
@@ -2181,10 +2133,6 @@
       showToast(`Delete failed: ${err.message}`, true);
     }
   }
-
-  /* ------------------------------------------------------------------
-   * Event Bindings & Keyboard Shortcuts
-   * ------------------------------------------------------------------ */
 
   $("f-folder").addEventListener("change", () => refreshRecordings(true));
   $("f-window").addEventListener("change", () => refreshRecordings(true));

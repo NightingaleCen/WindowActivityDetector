@@ -1,12 +1,4 @@
-"""Modular, framework-agnostic dataset and windowing layer for audio + IMU recordings.
-
-Design goals:
-- Pure NumPy + stdlib core (no hard dependency on TensorFlow, PyTorch, or scikit-learn).
-- Source-aware indexing so experiments can start with one dataset (e.g. ``dataset_peng``)
-  and seamlessly add or compare other datasets (e.g. ``dataset_alberto``).
-- Pluggable windowing strategies, labeling rules, and feature/tensor transforms.
-- Leakage-safe splitting by recording, session, window, or data source.
-"""
+"""Dataset indexing, window slicing, and train/test splitting for audio + IMU recordings."""
 
 from __future__ import annotations
 
@@ -22,11 +14,6 @@ from host.data.labels import LabelInterval, LabelStatus, load_labels
 
 DEFAULT_CLASSES: tuple[str, ...] = ("background", "open", "close", "knock")
 IMU_CHANNELS: tuple[str, ...] = ("ax", "ay", "az", "gx", "gy", "gz")
-
-
-# ---------------------------------------------------------------------------
-# 1. Recording-level index (lightweight metadata before loading waveforms)
-# ---------------------------------------------------------------------------
 
 
 @dataclass(frozen=True)
@@ -104,11 +91,6 @@ def discover_recordings(
                 entries.append(entry)
 
     return entries
-
-
-# ---------------------------------------------------------------------------
-# 2. Window sample representation
-# ---------------------------------------------------------------------------
 
 
 @dataclass
@@ -263,11 +245,6 @@ def _compute_recording_imu_baseline(
     )
 
 
-# ---------------------------------------------------------------------------
-# 3. Pluggable labeling rules and window slicers
-# ---------------------------------------------------------------------------
-
-
 def compute_interval_overlaps(
     start_s: float,
     end_s: float,
@@ -302,16 +279,7 @@ class WindowLabelRule(Protocol):
 
 @dataclass
 class OverlapLabelRule:
-    """Flexible interval-overlap labeling rule for both short (knock) and long events.
-
-    A window is assigned to an event label if EITHER:
-    - ``overlap_s / window_s >= min_window_ratio`` (window is sufficiently filled), OR
-    - ``overlap_s / event_len >= min_event_coverage`` (most of a short event sits inside).
-
-    Windows touching an ``ignore`` interval (when ``drop_ignore=True``) or partially
-    overlapping an event without meeting the threshold (when ``drop_ambiguous=True``)
-    return ``None`` and are excluded from the dataset.
-    """
+    """Assigns an event label if overlap_s/window_s >= min_window_ratio or overlap_s/event_len >= min_event_coverage."""
 
     min_window_ratio: float = 0.4
     min_event_coverage: float = 0.6
@@ -480,11 +448,6 @@ class EventCenteredSlicer:
         return samples
 
 
-# ---------------------------------------------------------------------------
-# 4. Dataset container, transforms, splitting, and optional framework adapters
-# ---------------------------------------------------------------------------
-
-
 @dataclass
 class MaterializedDataset:
     """Output of applying a transform to a WindowDataset (pure NumPy arrays)."""
@@ -501,7 +464,7 @@ class MaterializedDataset:
 
     def to_dataframe(self) -> Any:
         """Convert 2D tabular features + metadata into a pandas DataFrame (if installed)."""
-        import pandas as pd  # Lazy import so pandas remains optional
+        import pandas as pd
 
         if self.X.ndim != 2:
             raise ValueError(
@@ -643,15 +606,7 @@ class WindowDataset:
         gap_s: float = 1.5,
         background_label: str = "background",
     ) -> tuple[WindowDataset, WindowDataset, dict[str, float]]:
-        """Chronological split inside each recording with an embargo gap.
-
-        For each recording, places the cut near ``(1 - test_ratio) * max_end_s``
-        preferring a quiet ``background`` window center so an event is not sliced
-        in half. Any window overlapping ``[cut - gap_s/2, cut + gap_s/2]`` is
-        dropped to guarantee zero sliding-window overlap between train and test.
-
-        Returns ``(train_ds, test_ds, cut_points_by_recording_id)``.
-        """
+        """Chronological split inside each recording with an embargo gap around the cut point."""
         by_rec: dict[str, list[WindowSample]] = defaultdict(list)
         for s in self.samples:
             by_rec[s.recording_id].append(s)
@@ -684,7 +639,6 @@ class WindowDataset:
                     train_samples.append(s)
                 elif s.start_s >= cut_s + half_gap:
                     test_samples.append(s)
-                # Windows overlapping the embargo zone are dropped to prevent leakage.
 
         return (
             WindowDataset(train_samples, classes=self.classes),
@@ -747,7 +701,7 @@ class WindowDataset:
         seed: int = 42,
     ) -> Any:
         """Optional lazy adapter to ``tf.data.Dataset`` (imports TensorFlow only when called)."""
-        import tensorflow as tf  # Lazy import
+        import tensorflow as tf
 
         mat = self.apply(transform)
         ds = tf.data.Dataset.from_tensor_slices((mat.X, mat.y))

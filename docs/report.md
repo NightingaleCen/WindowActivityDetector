@@ -19,9 +19,9 @@ All the tuning was done on the validation sets. Once that was frozen, Diego reco
 
 Numbers are accuracy / macro-F1. The PC simulation agrees: across three seeds it gives macro-F1 0.69–0.78 for board A alone and 0.71–0.78 for FedAvg, against 0.80–0.84 if all data were pooled on one device.
 
-- **Validation was optimistic.** Macro-F1 drops by 0.13 to 0.16 on the fresh recordings, which is exactly why the extra test set was worth recording.
-- **Background is easy.** 97% of quiet or noisy windows are classified correctly, so only about 3.4% of background windows trigger a false event.
-- **Open and knock get mixed up.** This is where most errors come from (FedAvg confusion matrix below, rows are the true class).
+- Validation was optimistic. Macro-F1 drops by 0.13 to 0.16 on the fresh recordings, which is exactly why the extra test set was worth recording.
+- Background is easy. 97% of quiet or noisy windows are classified correctly, so only about 3.4% of background windows trigger a false event.
+- Open and knock get mixed up. This is where most errors come from (FedAvg confusion matrix below, rows are the true class).
 
 | True \ predicted | background | open | close | knock |
 | --- | --- | --- | --- | --- |
@@ -30,8 +30,8 @@ Numbers are accuracy / macro-F1. The PC simulation agrees: across three seeds it
 | close | 0 | 3 | 131 | 18 |
 | knock | 2 | 70 | 4 | 95 |
 
-- **FedAvg mostly moves errors around.** Compared with board A alone, knocks taken for opens drop from 98 to 70 windows, but opens taken for knocks rise from 55 to 67. Its real advantage is that one shared model also works on board B's window (0.823 / 0.732 on B's validation set).
-- **Mounting matters.** The same model scores macro-F1 0.77–0.83 in one position and 0.61–0.73 in the other.
+- FedAvg mostly moves errors around. Compared with board A alone, knocks taken for opens drop from 98 to 70 windows, but opens taken for knocks rise from 55 to 67. Its real advantage is that one shared model also works on board B's window (0.823 / 0.732 on B's validation set).
+- Mounting matters. The same model scores macro-F1 0.77–0.83 in one position and 0.61–0.73 in the other.
 
 ## Speed and memory
 

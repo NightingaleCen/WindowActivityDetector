@@ -74,7 +74,6 @@ def _compute_audio_rms(
 
     x = audio_f - float(np.mean(audio_f))
     n_frames = 1 + (n - win) // hop
-    # Use cumulative sum of squares for fast O(N) windowed RMS
     sq = np.concatenate(([0.0], np.cumsum(x.astype(np.float64) ** 2)))
     starts = np.arange(n_frames) * hop
     ends = starts + win
@@ -104,7 +103,6 @@ def _compute_spectrogram_payload(
     if sxx.size == 0:
         return None
 
-    # Downsample time bins if recording is long so JSON stays snappy
     if len(times) > max_time_bins:
         step = max(1, int(np.ceil(len(times) / max_time_bins)))
         times = times[::step]
@@ -189,7 +187,6 @@ def create_labeler_router(data_root: Path) -> APIRouter:
         all_sessions: set[str] = set()
         items: list[dict[str, Any]] = []
 
-        # Aggregate stats across currently filtered items
         filtered_class_counts: Counter[str] = Counter()
         stat_labeled = 0
         stat_bg_only = 0

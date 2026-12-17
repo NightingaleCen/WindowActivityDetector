@@ -1,10 +1,4 @@
-"""Pluggable, composable transform interfaces for feature and sequence experiments.
-
-Keep concrete experimental features in notebooks or dedicated feature modules; this
-file provides the lightweight abstract protocols and composition helpers so any
-feature extractor (time-domain, FFT, streaming frame summaries, or sequence tensors)
-plugs directly into ``WindowDataset.apply(...)``.
-"""
+"""Transform interfaces for feature extraction and sequence slicing."""
 
 from __future__ import annotations
 
@@ -44,11 +38,7 @@ class FunctionExtractor:
 
 @dataclass
 class FeatureUnion:
-    """Compose multiple FeatureExtractors into one flat feature dictionary.
-
-    Raises ``KeyError`` if two extractors emit the same feature name without a prefix,
-    preventing silent feature collisions during experiments.
-    """
+    """Combine multiple FeatureExtractors into one dict; raises KeyError on duplicate keys."""
 
     extractors: Sequence[FeatureExtractor]
 
@@ -68,12 +58,7 @@ class FeatureUnion:
 
 @dataclass
 class AudioFrameSequenceTransform:
-    """Slice a window's audio into fixed sub-frames and apply a per-frame reducer.
-
-    Mirrors memory-constrained streaming on Arduino: instead of keeping raw 16 kHz audio,
-    each short frame (e.g. 16 ms or 32 ms) is reduced to a small vector of frame features,
-    producing a ``(T_frames, C)`` float32 sequence tensor.
-    """
+    """Slice window audio into fixed sub-frames and apply a per-frame reducer -> (T_frames, C)."""
 
     frame_fn: Callable[[np.ndarray, int], np.ndarray | Sequence[float]]
     frame_ms: float = 32.0

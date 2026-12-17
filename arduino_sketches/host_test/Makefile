@@ -1,14 +1,3 @@
-# Build and run the PC test harness for the on-device training code.
-#   make            build ./sim_train
-#   make run        train + evaluate (local / FedAvg / centralised)
-#   make test       unit tests (gradient check, FedAvg, streaming extractor)
-#   make export     write ../window_fl/wad_dataset_a.h and wad_dataset_b.h
-#   make final-export FINAL=dataset_diego_test
-#                   write ../window_fl/wad_final_a.h (board A's final test set)
-#                   from recordings in $(DATA); needs no other recordings
-#   make final-eval FINAL=dataset_diego_test
-#                   local A / local B / FedAvg / centralised on the final test
-#                   set, seeds 1-3 (train/validation come from the .h files)
 CC      ?= cc
 CFLAGS  ?= -std=c99 -O2 -Wall -Wextra -Wshadow -Wdouble-promotion -D_DEFAULT_SOURCE -D_DARWIN_C_SOURCE
 CFLAGS  += $(EXTRA)

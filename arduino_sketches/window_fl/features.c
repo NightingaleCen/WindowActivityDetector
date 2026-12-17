@@ -1,7 +1,3 @@
-/*
- * features.c - Streaming feature extraction (see features.h).
- * Plain C99, float-only, no heap: builds unchanged for Arduino and the PC.
- */
 #include "features.h"
 
 #include <math.h>

@@ -1,23 +1,4 @@
-/*
- * ble_protocol.h - Wire format for federated averaging between two boards.
- *
- * Board B (peripheral) exposes one GATT service with two 20-byte
- * characteristics. Board A (central, also the aggregator) drives everything:
- *
- *   a2b  (A writes, with response)  : commands + chunks of the global model
- *   b2a  (A reads)                  : B's state, or the chunk A asked for
- *
- * 20-byte messages fit the default BLE MTU (23 bytes) so no MTU negotiation
- * is needed. One model (68 floats + sample count = 276 bytes) is 18 chunks.
- *
- * One FedAvg round r:
- *   A -> B  TRAIN(r, epochs)             both boards train locally
- *   A <- B  STATE(r, trained)            A polls b2a until B is done
- *   A -> B  GET(i), A <- B CHUNK(i)      A pulls B's local model + n_B
- *   A       global = (n_A*w_A + n_B*w_B) / (n_A + n_B)
- *   A -> B  SET(i) ... COMMIT(r)         B adopts the global model
- * Round 0 is just SET ... COMMIT(0), so both boards start from A's weights.
- */
+/* BLE wire format for FedAvg between board A (central) and board B (peripheral). */
 #ifndef WAD_BLE_PROTOCOL_H
 #define WAD_BLE_PROTOCOL_H
 

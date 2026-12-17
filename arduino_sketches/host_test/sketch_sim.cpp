@@ -1,14 +1,4 @@
-/*
- * sketch_sim.cpp - run the unmodified window_fl.ino on a PC.
- *
- *   ./sketch_sim_a --script cmds.txt [--rec RECORDING_DIR] [--sock PATH]
- *
- * - Serial input comes from a script of "<virtual seconds> <command>" lines.
- * - With --rec, the recording's audio.wav and imu.csv are played into the
- *   PDM / IMU stubs in real (virtual) time, so `infer` runs on real data.
- * - BLE: board B (peripheral) listens on a Unix socket, board A (central)
- *   connects to it. Start B first, then A, with the same --sock path.
- */
+/* Runs window_fl.ino on PC using stubbed Serial, PDM/IMU playback, and Unix-socket BLE. */
 #include "Arduino.h"
 #include "ArduinoBLE.h"
 #include "Arduino_LSM9DS1.h"
@@ -25,14 +15,12 @@
 
 #include "../window_fl/window_fl.ino"
 
-// ------------------------------ virtual clock ------------------------------
 static uint64_t g_now_us = 0;
 uint32_t micros() { return (uint32_t)(++g_now_us); }
 uint32_t millis() { return (uint32_t)(++g_now_us / 1000); }
 void delay(uint32_t ms) { g_now_us += (uint64_t)ms * 1000; }
 void digitalWrite(int, int) {}
 
-// --------------------------- scripted Serial input -------------------------
 SerialStub Serial;
 static std::deque<std::pair<double, std::string>> g_script;
 static std::string g_line;
@@ -56,7 +44,6 @@ int SerialStub::read()
     return c;
 }
 
-// ------------------------------ sensor playback ----------------------------
 PDMClass PDM;
 IMUClass IMU;
 static std::vector<int16_t> g_audio;
@@ -112,7 +99,6 @@ static void loadRecording(const std::string &dir)
             (double)g_audio.size() / WAD_AUDIO_RATE_HZ, g_imu_t.size());
 }
 
-// ------------------------------ BLE transport ------------------------------
 BLELocalDevice BLE;
 static std::string g_sock = "/tmp/wad_ble_sim.sock";
 static int g_listen_fd = -1, g_client_fd = -1;
@@ -264,7 +250,6 @@ BLECharacteristic BLEDevice::characteristic(const char *uuid) const
     return BLECharacteristic(c);
 }
 
-// ----------------------------------- main ----------------------------------
 int main(int argc, char **argv)
 {
     std::string script, rec;

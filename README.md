@@ -4,7 +4,7 @@ An IoT ML course project on detecting window events with an Arduino Nano 33 BLE 
 
 ## Python environment
 
-```python
+```bash
 # Set up the Python environment from the repository root
 uv sync
 
@@ -19,9 +19,12 @@ uv run python host/<script>.py
 
 ```text
 .
-├── firmware/       Arduino sketches
-├── host/           Python scripts for PC-side processing
-├── data/           Local data
-├── pyproject.toml  Python project settings and dependencies
-└── PLAN.md         Project goals and tasks
+├── arduino_sketches/  On-device training, federated learning sketch, and PC test harness
+├── firmware/          Arduino sketches for hardware check and data streaming
+├── host/              Python scripts for capture, labeling, dataloading, and live demo
+├── notebooks/         Data inspection and feature study notebooks
+├── docs/              Final test report and figures
+├── data/              Local data (git-ignored)
+├── pyproject.toml     Python project settings and dependencies
+└── PLAN.md            Project goals and tasks
 ```

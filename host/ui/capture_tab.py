@@ -171,7 +171,6 @@ def build_capture_tab(manager: RecorderManager) -> CaptureTabRefs:
     last_saved_path_state = gr.State("")
     poll_timer = gr.Timer(value=0.25, active=False)
 
-    # 1. Device bar
     with gr.Row(equal_height=True):
         port_dropdown = gr.Dropdown(
             label="Port",
@@ -190,7 +189,6 @@ def build_capture_tab(manager: RecorderManager) -> CaptureTabRefs:
 
     gr.HTML('<hr class="wad-sep">')
 
-    # 2. Balanced two-row capture strip
     with gr.Row(equal_height=True):
         desc_box = gr.Textbox(
             label="Description",
@@ -252,7 +250,6 @@ def build_capture_tab(manager: RecorderManager) -> CaptureTabRefs:
 
     gr.HTML('<hr class="wad-sep">')
 
-    # 3. Latest recording preview
     gr.HTML('<div class="wad-section-title">Preview</div>')
 
     with gr.Row(equal_height=True):
@@ -280,10 +277,6 @@ def build_capture_tab(manager: RecorderManager) -> CaptureTabRefs:
         editable=False,
     )
     preview_plot = gr.Plot(value=build_empty_figure(), show_label=False)
-
-    # ------------------------------------------------------------------
-    # Handlers
-    # ------------------------------------------------------------------
 
     def on_refresh_ports() -> Any:
         choices, default = _port_choices()

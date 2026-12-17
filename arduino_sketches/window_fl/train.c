@@ -1,13 +1,8 @@
-/*
- * train.c - Tiny MLP with per-sample SGD and FedAvg merge (see train.h).
- * Plain C99, float-only, no heap: builds unchanged for Arduino and the PC.
- */
 #include "train.h"
 
 #include <math.h>
 #include <string.h>
 
-/* ---- PRNG -------------------------------------------------------------- */
 uint32_t wad_rand(uint32_t *state)
 {
     uint32_t x = *state ? *state : 0x9E3779B9u;
@@ -24,7 +19,6 @@ static float rand_uniform(uint32_t *state, float a)
     return a * (2.0f * ((float)(wad_rand(state) >> 8) / 16777216.0f) - 1.0f);
 }
 
-/* ---- normalisation ----------------------------------------------------- */
 void wad_norm_reset(wad_norm_t *nm) { memset(nm, 0, sizeof(*nm)); }
 
 void wad_norm_update(wad_norm_t *nm, const float x[WAD_NUM_FEATURES])
@@ -48,7 +42,6 @@ void wad_norm_apply(const wad_norm_t *nm, const float x[WAD_NUM_FEATURES],
     }
 }
 
-/* ---- model ------------------------------------------------------------- */
 void wad_params_init(wad_params_t *p, uint32_t seed)
 {
     uint32_t s = seed ? seed : 1u;
@@ -149,7 +142,6 @@ void wad_class_weights_from_counts(const uint32_t counts[WAD_NUM_CLASSES],
     }
 }
 
-/* ---- federated averaging ---------------------------------------------- */
 void wad_fedavg_merge(wad_params_t *local, uint32_t n_local,
                       const wad_params_t *remote, uint32_t n_remote)
 {

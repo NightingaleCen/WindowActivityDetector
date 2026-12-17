@@ -1,18 +1,4 @@
-/*
- * USB Binary Streaming Capture Firmware for Arduino Nano 33 BLE Sense
- *
- * Streams synchronized 16 kHz 16-bit PCM audio (from onboard PDM mic) and
- * ~119 Hz 6-axis IMU readings (accel in g, gyro in deg/s) over USB CDC using
- * framed binary packets with sequence numbers, microsecond timestamps, and
- * CRC-16/CCITT-FALSE checksums.
- *
- * Required library:
- *   - Rev1 (default): Arduino_LSM9DS1
- *   - Rev2:           Arduino_BMI270_BMM150 (set BOARD_REV to 2 below)
- *
- * Note: Uses only the onboard RGB LED (LEDR/LEDG/LEDB) so it never conflicts
- * with the TinyML Shield push button on D13 (LED_BUILTIN).
- */
+/* USB binary streaming capture firmware (16 kHz PDM audio + 6-axis IMU) for Nano 33 BLE Sense. */
 
 #define BOARD_REV 1
 
@@ -26,10 +12,6 @@
 
 #include <PDM.h>
 #include <string.h>
-
-// ---------------------------------------------------------------------------
-// Configuration
-// ---------------------------------------------------------------------------
 
 static constexpr uint16_t kProtocolVersion = 1;
 static constexpr uint32_t kAudioSampleRate = 16000;
@@ -52,10 +34,6 @@ static constexpr size_t kHeaderSize = 14;
 static constexpr size_t kCrcSize = 2;
 static constexpr size_t kMaxPayloadBytes = kPdmChunkSamples * sizeof(int16_t);
 
-// ---------------------------------------------------------------------------
-// Audio Ring Buffer (Single-Producer ISR/Callback -> Single-Consumer loop)
-// ---------------------------------------------------------------------------
-
 struct AudioSlot {
   uint32_t timestampUs;
   uint16_t numSamples;
@@ -73,10 +51,6 @@ static volatile bool overflowFlagPending = false;
 static volatile bool streaming = false;
 static volatile uint32_t streamStartUs = 0;
 
-// ---------------------------------------------------------------------------
-// Runtime State & TX Buffer
-// ---------------------------------------------------------------------------
-
 static uint8_t txBuffer[kHeaderSize + kMaxPayloadBytes + kCrcSize];
 static uint32_t streamSeq = 0;
 static uint32_t audioChunksSent = 0;
@@ -86,12 +60,8 @@ static float imuAccelRate = 0.0f;
 static float imuGyroRate = 0.0f;
 static bool sensorsOk = false;
 
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
-
 static void setRgb(bool r, bool g, bool b) {
-  // Onboard RGB LEDs on Nano 33 BLE Sense are active-LOW.
+  // RGB LEDs are active-LOW
   digitalWrite(LEDR, r ? LOW : HIGH);
   digitalWrite(LEDG, g ? LOW : HIGH);
   digitalWrite(LEDB, b ? LOW : HIGH);
@@ -181,10 +151,6 @@ static void sendStopPacket(uint32_t elapsedUs) {
   sendPacket(kPktStreamStop, flags, streamSeq, elapsedUs, payload, sizeof(payload));
 }
 
-// ---------------------------------------------------------------------------
-// PDM Callback (keeps running continuously so the mic stays settled)
-// ---------------------------------------------------------------------------
-
 static void onPDMdata() {
   while (true) {
     int bytesAvailable = PDM.available();
@@ -196,7 +162,7 @@ static void onPDMdata() {
     if (bytesToRead > static_cast<int>(kMaxPayloadBytes)) {
       bytesToRead = static_cast<int>(kMaxPayloadBytes);
     }
-    bytesToRead &= ~1;  // Keep aligned to 16-bit samples
+    bytesToRead &= ~1;
 
     if (!streaming) {
       PDM.read(discardBuffer, bytesToRead);
@@ -224,10 +190,6 @@ static void onPDMdata() {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Stream Lifecycle
-// ---------------------------------------------------------------------------
-
 static void flushQueuedAudio() {
   while (true) {
     noInterrupts();
@@ -254,7 +216,7 @@ static void flushQueuedAudio() {
     interrupts();
 
     if (overflow) {
-      setRgb(true, true, false);  // Yellow: overflow warning
+      setRgb(true, true, false);
     }
   }
 }
@@ -264,7 +226,6 @@ static void startStream() {
     return;
   }
 
-  // Drain any stale IMU sample before starting
   float dummyX, dummyY, dummyZ;
   if (IMU.accelerationAvailable()) {
     IMU.readAcceleration(dummyX, dummyY, dummyZ);
@@ -292,7 +253,7 @@ static void startStream() {
   streaming = true;
   interrupts();
 
-  setRgb(false, true, false);  // Green: streaming
+  setRgb(false, true, false);
 }
 
 static void stopStream() {
@@ -310,7 +271,7 @@ static void stopStream() {
 
   flushQueuedAudio();
   sendStopPacket(elapsedUs);
-  setRgb(false, false, true);  // Blue: idle
+  setRgb(false, false, true);
 }
 
 static void handleCommands() {
@@ -326,15 +287,11 @@ static void handleCommands() {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Arduino Entry Points
-// ---------------------------------------------------------------------------
-
 void setup() {
   pinMode(LEDR, OUTPUT);
   pinMode(LEDG, OUTPUT);
   pinMode(LEDB, OUTPUT);
-  setRgb(true, false, true);  // Magenta: initializing
+  setRgb(true, false, true);
 
   Serial.begin(115200);
 
@@ -349,9 +306,9 @@ void setup() {
 
   sensorsOk = imuOk && pdmOk;
   if (sensorsOk) {
-    setRgb(false, false, true);  // Blue: idle and ready
+    setRgb(false, false, true);
   } else {
-    setRgb(true, false, false);  // Red: sensor initialization error
+    setRgb(true, false, false);
   }
 }
 
@@ -376,7 +333,6 @@ void loop() {
     return;
   }
 
-  // 1. Poll IMU (6-DOF synchronized sample)
   if (IMU.accelerationAvailable() && IMU.gyroscopeAvailable()) {
     float ax, ay, az, gx, gy, gz;
     IMU.readAcceleration(ax, ay, az);
@@ -395,7 +351,7 @@ void loop() {
     imuSamplesSent++;
   }
 
-  // 2. Drain one queued audio chunk per iteration so IMU is never starved
+  // Drain one queued audio chunk per iteration so IMU is not starved
   noInterrupts();
   uint32_t readIdx = audioRingRead;
   uint32_t writeIdx = audioRingWrite;
@@ -417,7 +373,7 @@ void loop() {
     interrupts();
 
     if (overflow) {
-      setRgb(true, true, false);  // Yellow: overflow warning
+      setRgb(true, true, false);
     }
   }
 }

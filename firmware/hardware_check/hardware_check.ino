@@ -1,13 +1,4 @@
-/*
- * Hardware Self-Check for Arduino Nano 33 BLE Sense (Rev1 / Rev2)
- *
- * - Scans the internal sensor I2C bus (Wire1) to identify Rev1 vs Rev2
- *   without requiring any third-party IMU library yet.
- * - Verifies the onboard PDM microphone at 16 kHz and prints live peak/RMS
- *   levels every 500 ms.
- * - Uses only the onboard RGB LED (LEDR/LEDG/LEDB) to avoid conflicting with
- *   the TinyML Shield button on D13 (LED_BUILTIN).
- */
+/* Hardware self-check for Arduino Nano 33 BLE Sense (I2C Rev1/Rev2 scan + PDM mic test). */
 
 #include <Wire.h>
 #include <PDM.h>
@@ -24,7 +15,7 @@ static volatile uint32_t audioPeak = 0;
 static bool pdmOk = false;
 
 static void setRgb(bool r, bool g, bool b) {
-  // Onboard RGB LEDs on Nano 33 BLE Sense are active-LOW.
+  // RGB LEDs are active-LOW
   digitalWrite(LEDR, r ? LOW : HIGH);
   digitalWrite(LEDG, g ? LOW : HIGH);
   digitalWrite(LEDB, b ? LOW : HIGH);
@@ -128,7 +119,7 @@ void setup() {
   pinMode(LEDR, OUTPUT);
   pinMode(LEDG, OUTPUT);
   pinMode(LEDB, OUTPUT);
-  setRgb(false, false, true);  // Blue: waiting for Serial Monitor
+  setRgb(false, false, true);
 
   Serial.begin(115200);
   while (!Serial) {
@@ -142,9 +133,9 @@ void setup() {
   pdmOk = PDM.begin(1, kAudioSampleRate);
 
   if (pdmOk) {
-    setRgb(false, true, false);  // Green: ready
+    setRgb(false, true, false);
   } else {
-    setRgb(true, false, false);  // Red: PDM init failed
+    setRgb(true, false, false);
   }
 
   runBoardCheck();

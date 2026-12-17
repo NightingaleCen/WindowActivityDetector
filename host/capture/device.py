@@ -48,7 +48,7 @@ class SerialPortOption:
     @property
     def display_name(self) -> str:
         if self.description and self.description != "n/a":
-            return f"{self.device} — {self.description}"
+            return f"{self.device} - {self.description}"
         return self.device
 
 
@@ -145,7 +145,7 @@ def _handshake(ser: serial.Serial, timeout_s: float = 3.0) -> BoardInfo:
                 return decode_board_info(pkt.payload)
 
     raise TimeoutError(
-        "No handshake response from the Arduino. Please verify:No response from device. Verifystream_capture.ino is uploaded (is LED should be solid blue).uploaded TheandSerial Monitor is closed so the port is not busy. is closed."
+        "No response from device. Verify stream_capture.ino is uploaded and Serial Monitor is closed."
     )
 
 
@@ -180,7 +180,7 @@ class RecorderManager:
     def connect(self, port_name: str) -> BoardInfo:
         """Open serial port and handshake with firmware/stream_capture."""
         if not port_name:
-            raise ValueError("Please select a serial port first.Select a serial port first.")
+            raise ValueError("Select a serial port first.")
 
         self.disconnect()
 
@@ -188,7 +188,7 @@ class RecorderManager:
             ser = serial.Serial(port_name, BAUD_RATE, timeout=0.05)
         except serial.SerialException as exc:
             raise RuntimeError(
-                f"Could not open serial portFailed to open {port_name}: : {exc}. Close ArduinoSerial Monitor is open, close it and try again.if it is open."
+                f"Failed to open {port_name}: {exc}. Close Serial Monitor if it is open."
             ) from exc
 
         try:
@@ -225,9 +225,9 @@ class RecorderManager:
         """Start optional countdown and background streaming capture."""
         with self._lock:
             if self._ser is None or self._board_info is None:
-                raise RuntimeError("Please connect to theConnect a board first.device first.")
+                raise RuntimeError("Connect a board first.")
             if self._state in {"countdown", "recording", "saving"}:
-                raise RuntimeError("A recording is already in progress. Stop it first.Recording already in progress.")
+                raise RuntimeError("Recording already in progress.")
 
             self._stop_event.clear()
             self._active_description = config.description.strip()
@@ -502,5 +502,5 @@ class RecorderManager:
                 self._last_error = None
         except Exception as exc:
             with self._lock:
-                self._last_error = f"Recording interrupted or serial read failed: Capture error: {exc}"
+                self._last_error = f"Capture error: {exc}"
                 self._state = "idle" if self._ser is not None else "disconnected"

@@ -1,8 +1,4 @@
-"""Reusable Plotly figures for inspecting synchronized audio + IMU recordings.
-
-Zero UI framework dependencies so the same charts can be imported directly in
-Jupyter notebooks (`from host.data.plotting import build_recording_figure`).
-"""
+"""Plotly figures for inspecting synchronized audio and IMU recordings."""
 
 from __future__ import annotations
 
@@ -42,7 +38,7 @@ def _downsample_audio_envelope(
 
 
 def build_empty_figure(
-    message: str = "Record a take or select a saved recording to view synchronized sensor waveforms.No recording loaded",
+    message: str = "No recording loaded",
 ) -> go.Figure:
     """Minimal placeholder figure shown before any recording is loaded."""
     fig = go.Figure()

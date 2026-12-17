@@ -1,15 +1,4 @@
-/*
- * perf.h - timing and memory helpers for window_fl.ino
- *
- * Timing uses the DWT cycle counter (64 MHz, so ~16 ns resolution). On the
- * PC simulator there is no DWT, so we fall back to micros().
- *
- * Memory numbers come from Mbed OS's built-in heap/stack stats, which the
- * Nano 33 BLE core already has enabled. perfStackDepth() measures how much
- * stack a single call uses: fill the free stack with a known pattern, run the
- * call, then look for the deepest word that changed. Interrupts share the
- * same stack, so expect up to ~200 bytes of noise.
- */
+/* Timing (DWT cycle counter) and Mbed OS memory/stack measurement helpers. */
 #ifndef WAD_PERF_H
 #define WAD_PERF_H
 
@@ -27,7 +16,6 @@
 static constexpr uint32_t kCpuHz = 64000000u; // nRF52840 core clock
 static constexpr float kCyclesPerUs = kCpuHz / 1e6f;
 
-// ------------------------------ cycle counter -------------------------------
 #if WAD_ON_MBED
 #define WAD_DEMCR (*(volatile uint32_t *)0xE000EDFCu)     /* CoreDebug->DEMCR */
 #define WAD_DWT_CTRL (*(volatile uint32_t *)0xE0001000u)  /* DWT->CTRL        */
@@ -74,7 +62,6 @@ struct PerfStat {
   float meanUs() const { return meanCycles() / kCyclesPerUs; }
 };
 
-// ------------------------------ memory: Mbed stats --------------------------
 struct PerfMem {
   bool ok = false;               // false when Mbed stats aren't available
   uint32_t heapCur = 0, heapMax = 0, heapReserved = 0;
@@ -113,8 +100,7 @@ static PerfMem perfMemory()
   return m;
 }
 
-// ------------------------------ memory: stack probe -------------------------
-static constexpr uint32_t kProbeGap = 64; // leave some room below our own frame
+static constexpr uint32_t kProbeGap = 64;
 
 #if WAD_ON_MBED
 static inline uintptr_t perfSp()
@@ -163,10 +149,7 @@ __attribute__((noinline)) static int32_t perfStackDepth(F &&fn)
 #endif
 }
 
-// ------------------------------ benchmark runner ----------------------------
-// Lives here and not in the .ino because the Arduino IDE breaks templates there.
-// Output: BENCH,name,n,min_us,mean_us,max_us,mean_cycles,micros_mean_us,stack_bytes
-// (micros_mean_us is a sanity check on the cycle counter)
+// Kept in header because Arduino IDE preprocessor breaks templates in .ino
 static void printBench(const char *name, const PerfStat &st, float microsMeanUs, int32_t stackBytes)
 {
   Serial.print("BENCH,"); Serial.print(name); Serial.print(','); Serial.print(st.n); Serial.print(',');

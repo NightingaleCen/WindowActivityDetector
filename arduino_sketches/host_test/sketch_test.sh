@@ -1,9 +1,5 @@
 #!/bin/bash
-# End-to-end test of window_fl.ino on the PC (built by `make sketch-test`):
-#   1. board A trains, then runs live inference on a real recording played
-#      through the stubbed PDM mic + IMU; detections are listed next to labels
-#   2. boards A and B (two processes) run FedAvg over a simulated BLE link and
-#      must end every round with the identical global model.
+# End-to-end PC test of window_fl.ino (live inference + 2-board BLE FedAvg)
 set -euo pipefail
 cd "$(dirname "$0")"
 TMP=$(mktemp -d)
